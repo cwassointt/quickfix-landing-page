@@ -862,6 +862,11 @@ const TallerPage = () => {
           </a>
           {rol && (
             <span className="flex gap-2">
+              {rol === "admin" && (
+                <a href="/mensajes/" className={`${SUAVE} px-4`}>
+                  <MessageCircle className="h-5 w-5" aria-hidden="true" /> <span className="hidden sm:inline">Mensajes</span>
+                </a>
+              )}
               <button onClick={() => setMenu(true)} className={`${SUAVE} px-4 lg:hidden`}>
                 <PanelLeft className="h-5 w-5" aria-hidden="true" /> Casos
               </button>
