@@ -397,3 +397,30 @@ export function resumirFalla(r: Respuestas) {
     abierto: antes.includes("Lo abrió otro técnico") ? true : respondioAntes ? false : null,
   };
 }
+
+/** Campos de la ficha del cliente en la bandeja de WhatsApp: los mismos del registro del taller. */
+export const CAMPOS_FICHA = ["nombre", "dni", "correo", "distrito", "como", "tipo", "marca", "modelo", "falla"] as const;
+export type Ficha = Record<(typeof CAMPOS_FICHA)[number], string>;
+/** La bandeja deja la ficha aquí para el registro del equipo (en localStorage, no en la URL: son datos personales). */
+export const PREFILL = "qf-registro";
+
+/** Lee y borra lo que dejó la bandeja: solo los campos del registro, como texto. */
+export function tomarPrefill(): Partial<Registro> {
+  const crudo = localStorage.getItem(PREFILL);
+  if (!crudo) return {};
+  localStorage.removeItem(PREFILL);
+  try {
+    const d = JSON.parse(crudo) as Record<string, unknown>;
+    const r: Record<string, string> = {};
+    for (const k of [...CAMPOS_FICHA, "whatsapp"] as const) if (typeof d[k] === "string" && d[k]) r[k] = d[k] as string;
+    return r as Partial<Registro>; // solo campos de texto del registro
+  } catch {
+    return {};
+  }
+}
+
+/** Cómo se muestra un chat sin nombre: el teléfono, o "Usuario de WhatsApp" si Meta solo mandó su identificador (BSUID). */
+export function telefonoChat(wa: string): string {
+  if (wa.includes(".")) return "Usuario de WhatsApp";
+  return wa.startsWith("51") && wa.length === 11 ? `+51 ${wa.slice(2, 5)} ${wa.slice(5, 8)} ${wa.slice(8)}` : `+${wa}`;
+}

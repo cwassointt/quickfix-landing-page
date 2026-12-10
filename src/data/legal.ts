@@ -119,7 +119,7 @@ export const privacyDoc: LegalDoc = {
       title: "Con quién se comparten",
       paragraphs: [
         "WhatsApp (Meta): los mensajes viajan por WhatsApp Business, con las políticas de privacidad de Meta.",
-        "Inteligencia artificial: uso un proveedor de IA (actualmente DeepSeek) para leer la etiqueta del equipo, redactar el borrador del informe técnico y sugerirme respuestas en WhatsApp, que yo reviso antes de enviar. A la IA solo le envío lo técnico y el texto de los mensajes: nunca tu nombre, número, DNI, correo, distrito ni la clave de tu equipo. Ese proveedor puede procesar los datos en servidores fuera del Perú.",
+        "Inteligencia artificial: uso un proveedor de IA (actualmente DeepSeek) para leer la etiqueta del equipo, redactar el borrador del informe técnico y responder WhatsApp: algunas respuestas sobre precios, servicios y el estado de tu equipo las envía la IA automáticamente, y lo que necesita criterio (horarios, descuentos, reclamos) lo reviso yo. A la IA solo le envío lo técnico y el texto de los mensajes: nunca tu número, DNI, correo ni la clave de tu equipo. Si en el chat me cuentas tu nombre, distrito o equipo, lo anoto en tu ficha para registrarlo más rápido. Ese proveedor puede procesar los datos en servidores fuera del Perú.",
         "Mi proveedor de hosting guarda la base de datos en un servidor privado, fuera de la parte pública de la web, con una copia de seguridad diaria que se conserva 14 días.",
       ],
     },
