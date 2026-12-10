@@ -14,15 +14,10 @@ import {
   faltaCotizar, fecha, mensajeSugerido, mensajesCliente, nombreContacto, reducirFoto, saldo, saludo, sinRecoger, telefono, urlSeguimiento, vcard,
   type Orden, type Pago, type Paso, type Resumen, type Rol,
 } from "@/lib/recepcion";
+import { BTN, CAMPO, CARD, PRESS, PRINCIPAL, SUAVE } from "@/lib/ui";
+import { PanelNav } from "@/components/PanelNav";
 
-// Mismo lenguaje visual que la web: negro #050505, tarjetas apenas más claras, naranja para lo principal.
-const PRESS = "transition-[transform,background-color,color,box-shadow] duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]";
-const BTN = `${PRESS} inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-base`;
-const SUAVE = `${BTN} bg-white/[0.07] text-white hover:bg-white/[0.13]`;
-const PRINCIPAL = `${BTN} bg-primary font-medium text-black hover:bg-[#ff7a1f] hover:shadow-lg hover:shadow-primary/20`;
 const MENU = "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-base text-white transition-colors hover:bg-white/[0.08] focus-visible:bg-white/[0.08] focus-visible:outline-none";
-const CARD = "rounded-3xl bg-white/[0.035] ring-1 ring-white/[0.07]";
-const CAMPO = "h-12 w-full rounded-xl bg-white/[0.06] text-base text-white ring-1 ring-white/[0.06] transition-[box-shadow,background-color] placeholder:text-white/35 hover:bg-white/[0.09] hover:ring-white/15 focus:outline-none focus:ring-2 focus:ring-primary";
 const TITULO = "font-display text-lg font-bold tracking-[-0.01em] text-white";
 
 function descargar(texto: string, tipo: string, archivo: string) {
@@ -861,12 +856,8 @@ const TallerPage = () => {
             QUICK<span className="text-primary">FIX</span> <span className="font-normal text-white/50">· Taller</span>
           </a>
           {rol && (
-            <span className="flex gap-2">
-              {rol === "admin" && (
-                <a href="/mensajes/" className={`${SUAVE} px-4`}>
-                  <MessageCircle className="h-5 w-5" aria-hidden="true" /> <span className="hidden sm:inline">Mensajes</span>
-                </a>
-              )}
+            <span className="flex flex-wrap items-center gap-2">
+              {rol === "admin" && <PanelNav actual="taller" />}
               <button onClick={() => setMenu(true)} className={`${SUAVE} px-4 lg:hidden`}>
                 <PanelLeft className="h-5 w-5" aria-hidden="true" /> Casos
               </button>

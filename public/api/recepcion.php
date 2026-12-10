@@ -18,7 +18,7 @@ const CAMPOS = [
     'pin' => [false, 40], 'accesorios' => [false, 120], 'servicio' => [false, 40], 'falla' => [true, 1000], 'direccion' => [false, 200],
 ];
 // Columnas agregadas después de la primera versión: se crean solas en bases que ya existían.
-const COLUMNAS_NUEVAS = ['llega' => 'TEXT', 'modo' => 'TEXT', 'direccion' => 'TEXT', 'autoriza' => 'INTEGER', 'foto' => 'INTEGER', 'cambio' => 'TEXT', 'placa' => 'REAL', 'seguir' => 'TEXT', 'nota' => 'INTEGER'];
+const COLUMNAS_NUEVAS = ['llega' => 'TEXT', 'modo' => 'TEXT', 'direccion' => 'TEXT', 'autoriza' => 'INTEGER', 'foto' => 'INTEGER', 'cambio' => 'TEXT', 'placa' => 'REAL', 'seguir' => 'TEXT', 'nota' => 'INTEGER', 'avance' => 'TEXT', 'avance_fecha' => 'TEXT'];
 // Lo que necesita el tablero de cada caso (menú, buscador, filas). Sin la falla ni datos personales extra: la lista va completa, sin límite.
 const COLUMNAS_LISTA = 'id, creado, origen, nombre, whatsapp, tipo, marca, modelo, serie, servicio, liquido, abierto, estado, recibido, cambio, llega, modo, seguir, (placa IS NOT NULL) AS cotizada';
 const MAX_FOTOS_ENTRADA = 8;
@@ -35,7 +35,7 @@ const CONTACTO = ['nombre', 'dni', 'correo', 'distrito', 'como', 'tipo', 'marca'
 // Lo que la IA puede anotar sola en la ficha si el cliente lo dijo (nunca DNI ni correo, y nunca pisa lo que escribiste tú).
 const CONTACTO_IA = ['nombre', 'distrito', 'tipo', 'marca', 'modelo', 'falla'];
 const PAUSA_HUMANO = 12 * 3600; // si respondes tú, la IA se calla en ese chat por 12 h
-const IA_POR_HORA = 6;          // freno: más respuestas automáticas por hora en un chat = algo raro, te avisa
+const IA_POR_HORA = 10;         // freno: más respuestas automáticas por hora en un chat = algo raro, te avisa
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -265,10 +265,11 @@ function enviarTexto(string $wa, string $texto): string
 function contextoChat(string $wa): string
 {
     if (strpos($wa, '.') !== false || strlen($wa) < 9) return '';
-    $c = db()->prepare("SELECT id, tipo, marca, modelo, estado, presupuesto FROM ordenes WHERE substr(replace(replace(replace(whatsapp, ' ', ''), '-', ''), '+', ''), -9) = ? ORDER BY id DESC LIMIT 5");
+    $c = db()->prepare("SELECT id, tipo, marca, modelo, estado, avance, avance_fecha FROM ordenes WHERE substr(replace(replace(replace(whatsapp, ' ', ''), '-', ''), '+', ''), -9) = ? ORDER BY id DESC LIMIT 5");
     $c->execute([substr($wa, -9)]);
     $lineas = array_map(function ($o) {
-        return '- ' . numero((int) $o['id']) . ": {$o['tipo']} {$o['marca']} {$o['modelo']}, estado: " . str_replace('_', ' ', $o['estado']);
+        return '- ' . numero((int) $o['id']) . ": {$o['tipo']} {$o['marca']} {$o['modelo']}, estado: " . str_replace('_', ' ', $o['estado'])
+            . ($o['avance'] ? ' | Avance que anotó Gianluca el ' . date('d/m H:i', strtotime($o['avance_fecha'])) . ': ' . $o['avance'] : '');
     }, $c->fetchAll());
     return $lineas ? "EQUIPOS DE ESTE CLIENTE EN EL TALLER (más reciente primero):\n" . implode("\n", $lineas) : '';
 }
@@ -1076,9 +1077,9 @@ try {
             // Si ya dejó equipos, sus casos (el taller guarda el celular con o sin 51, con espacios).
             $casos = [];
             if (strpos($wa, '.') === false && strlen($wa) >= 9) {
-                $c = db()->prepare("SELECT id, estado FROM ordenes WHERE substr(replace(replace(replace(whatsapp, ' ', ''), '-', ''), '+', ''), -9) = ? ORDER BY id DESC LIMIT 10");
+                $c = db()->prepare("SELECT id, estado, tipo, marca, modelo, avance FROM ordenes WHERE substr(replace(replace(replace(whatsapp, ' ', ''), '-', ''), '+', ''), -9) = ? ORDER BY id DESC LIMIT 10");
                 $c->execute([substr($wa, -9)]);
-                $casos = array_map(function ($o) { return ['id' => (int) $o['id'], 'numero' => numero((int) $o['id']), 'estado' => $o['estado']]; }, $c->fetchAll());
+                $casos = array_map(function ($o) { return ['id' => (int) $o['id'], 'numero' => numero((int) $o['id']), 'estado' => $o['estado'], 'equipo' => trim("{$o['marca']} {$o['modelo']}") ?: $o['tipo'], 'avance' => $o['avance']]; }, $c->fetchAll());
             }
             responder(['chat' => $chat, 'mensajes' => $m->fetchAll(), 'casos' => $casos, 'plantilla' => trim((string) ($CFG['wa_plantilla'] ?? '')) !== '']);
 
@@ -1171,6 +1172,22 @@ try {
             if (!in_array($d['etapa'] ?? '', ETAPAS_CHAT, true)) fallo('Etapa inválida.');
             db()->prepare('UPDATE chats SET etapa = ? WHERE wa = ?')->execute([$d['etapa'], claveChat($d['wa'] ?? '')]);
             responder(['ok' => true]);
+
+        case 'POST avance':
+            // Nota breve de cómo va el equipo: la IA la usa (en sus palabras) cuando el cliente pregunta.
+            exigir('admin');
+            $d = cuerpo();
+            $texto = trim((string) ($d['texto'] ?? ''));
+            if (mb_strlen($texto) > 300) fallo('Escríbelo más corto (hasta 300 caracteres).');
+            $q = db()->prepare('UPDATE ordenes SET avance = ?, avance_fecha = ? WHERE id = ?');
+            $q->execute([$texto === '' ? null : $texto, $texto === '' ? null : date('c'), (int) ($d['id'] ?? 0)]);
+            if ($q->rowCount() !== 1) fallo('No existe ese caso.', 404);
+            responder(['ok' => true]);
+
+        case 'GET resumen_chats':
+            // Para el aviso de la navegación del panel: cuántos chats sin leer y cuántos piden tu revisión.
+            exigir('admin');
+            responder(db()->query('SELECT COALESCE(SUM(sin_leer > 0), 0) AS sin_leer, COALESCE(SUM(atencion IS NOT NULL), 0) AS revisar FROM chats')->fetch());
 
         case 'POST borrar_chat':
             // Derecho de supresión (Ley 29733): borra la conversación y la ficha de la bandeja. En WhatsApp sigue existiendo.

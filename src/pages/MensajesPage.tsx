@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Bot, Check, CheckCheck, ClipboardPlus, ExternalLink, Loader2, MessageCircle, Search, Send, Sparkles, Trash2, UserRound, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  AlertTriangle, ArrowLeft, Bot, Calculator, Check, CheckCheck, ClipboardPlus, ExternalLink, Loader2, LogOut, MessageCircle, Plus, Search, Send, Sparkles, Trash2, UserRound, X,
+} from "lucide-react";
+import { PanelNav } from "@/components/PanelNav";
 import { CAMPOS_FICHA, COLOR_ESTADO, ESTADOS, OPCIONES, PREFILL, api, estadoDe, telefonoChat, type Ficha, type Rol } from "@/lib/recepcion";
+import { MARGEN_REPUESTO, SERVICIOS, cotizar, descuentoSugerido, mensajeCotizacion, precioRepuesto, type Item } from "@/lib/cotizacion";
+import { CHICO, CHICO_PRINCIPAL, CHICO_SUAVE, ICONO, PRESS } from "@/lib/ui";
 
 // Bandeja de WhatsApp (solo admin): los mensajes llegan por el webhook de Meta. La IA puede responder sola
 // (interruptor general), o sugerir y tú decides. Si respondes tú, la IA se calla en ese chat por 12 h.
 type Chat = { wa: string; nombre: string | null; ultimo: string; ultimo_cliente: string | null; etapa: string; sin_leer: number; ia: number; pausa: string | null; atencion: string | null; texto?: string; de?: string };
 type Mensaje = { id: number; de: "cliente" | "yo" | "ia"; texto: string; fecha: string; estado: string | null };
-type Detalle = { chat: Chat & Partial<Record<keyof Ficha, string | null>> & { borrador: string | null }; mensajes: Mensaje[]; casos: { id: number; numero: string; estado: string }[]; plantilla: boolean };
+type Caso = { id: number; numero: string; estado: string; equipo: string; avance: string | null };
+type Detalle = { chat: Chat & Partial<Record<keyof Ficha, string | null>> & { borrador: string | null }; mensajes: Mensaje[]; casos: Caso[]; plantilla: boolean };
 type ResultadoIA = { resultado: "enviado" | "atencion" | "omitido"; motivo?: string; atencion?: string; respuesta?: string };
+type Panel = "ficha" | "cotizar" | null;
 
 const ETAPAS: Record<string, { nombre: string; color: string }> = {
   nuevo: { nombre: "Nuevo", color: "#60a5fa" },
@@ -16,8 +23,7 @@ const ETAPAS: Record<string, { nombre: string; color: string }> = {
   cliente: { nombre: "Cliente", color: "#4ade80" },
   perdido: { nombre: "Perdido", color: "#737373" },
 };
-const PRESS = "transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]";
-const INPUT = "mt-1 h-10 w-full rounded-lg bg-white/[0.06] px-3 text-base text-white ring-1 ring-white/[0.06] placeholder:text-white/35 focus:outline-none focus:ring-2 focus:ring-primary";
+const INPUT = "mt-1 h-10 w-full rounded-lg bg-white/[0.06] px-3 text-base text-white ring-1 ring-white/[0.06] transition-[box-shadow,background-color] placeholder:text-white/35 hover:bg-white/[0.09] focus:outline-none focus:ring-2 focus:ring-primary";
 const VENTANA = 24 * 3600_000;
 const ETIQUETAS: Ficha = { nombre: "Nombre", dni: "DNI o CE", correo: "Correo", distrito: "Distrito", como: "¿Cómo nos conoció?", tipo: "Tipo de equipo", marca: "Marca", modelo: "Modelo", falla: "Falla o servicio" };
 
@@ -25,10 +31,10 @@ const titulo = (c: Chat) => c.nombre || telefonoChat(c.wa);
 const abierta = (c: Chat) => !!c.ultimo_cliente && Date.parse(c.ultimo_cliente) + VENTANA > Date.now();
 const pendiente = (c: Chat) => c.de === "cliente";
 const enPausa = (c: Chat) => !!c.pausa && Date.parse(c.pausa) > Date.now();
+const horaCorta = (iso: string | number) => new Date(iso).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
 function hora(iso: string) {
   const d = new Date(iso);
-  const hoy = new Date().toDateString() === d.toDateString();
-  return hoy ? d.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit" });
+  return new Date().toDateString() === d.toDateString() ? horaCorta(iso) : d.toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit" });
 }
 
 function Visto({ estado }: { estado: string | null }) {
@@ -38,10 +44,63 @@ function Visto({ estado }: { estado: string | null }) {
   return <Check className="h-3.5 w-3.5" aria-label="Enviado" />;
 }
 
+/** Panel al costado del chat en pantallas anchas; en laptop chica y celular se desliza encima, con fondo oscuro. */
+function Lateral({ titulo, onCerrar, children }: { titulo: string; onCerrar: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onCerrar(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onCerrar]);
+  return (
+    <>
+    <button aria-label={`Cerrar ${titulo.toLowerCase()}`} tabIndex={-1} onClick={onCerrar} className="fixed inset-0 z-30 bg-black/60 animate-in fade-in duration-150 xl:hidden" />
+    <aside aria-label={titulo} className="fixed inset-y-0 right-0 z-40 flex w-full max-w-[420px] flex-col bg-[#0c0c0c] shadow-2xl shadow-black ring-1 ring-white/[0.08] animate-in slide-in-from-right duration-200 xl:static xl:z-auto xl:w-[360px] xl:max-w-none xl:animate-none xl:bg-white/[0.015] xl:shadow-none xl:ring-0 xl:border-l xl:border-white/[0.07]">
+      <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-2.5">
+        <h2 className="font-display text-base font-bold text-white">{titulo}</h2>
+        <button onClick={onCerrar} aria-label={`Cerrar ${titulo.toLowerCase()}`} className={ICONO}><X className="h-5 w-5" /></button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">{children}</div>
+    </aside>
+    </>
+  );
+}
+
+/** Nota breve de cómo va cada equipo: la IA la cuenta en sus palabras cuando el cliente pregunta. */
+function AvanceCaso({ c, onGuardado }: { c: Caso; onGuardado: () => void }) {
+  const [texto, setTexto] = useState(c.avance ?? "");
+  const [estado, setEstado] = useState<"" | "guardando" | "guardado">("");
+  const [error, setError] = useState("");
+  const guardar = async () => {
+    setEstado("guardando");
+    setError("");
+    try { await api("avance", { id: c.id, texto }); setEstado("guardado"); onGuardado(); } catch (e) { setError((e as Error).message); setEstado(""); }
+  };
+  return (
+    <div className="rounded-2xl bg-white/[0.04] p-3 ring-1 ring-white/[0.06]">
+      <div className="flex items-center gap-2 text-sm">
+        <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: COLOR_ESTADO[estadoDe(c.estado)] }} />
+        <a href={`/taller/?qf=${c.id}`} className="font-mono text-primary underline-offset-4 hover:underline">{c.numero}</a>
+        <span className="truncate text-white/70">{c.equipo}</span>
+        <span className="ml-auto shrink-0 text-white/45">{ESTADOS[estadoDe(c.estado)]}</span>
+      </div>
+      <label className="mt-2 block text-sm text-white/60">
+        Cómo va (la IA lo cuenta en sus palabras)
+        <textarea value={texto} onChange={(e) => { setTexto(e.target.value); setEstado(""); }} rows={2} maxLength={300}
+          placeholder="Ej.: cambié el IC de carga, lo estoy probando; mañana en la tarde queda listo"
+          className={`${INPUT} h-auto py-2 text-sm`} />
+      </label>
+      {error && <p role="alert" className="mt-1 text-sm text-[#ff9b80]">{error}</p>}
+      <button onClick={guardar} disabled={estado === "guardando" || texto === (c.avance ?? "")} className={`${CHICO_SUAVE} mt-2`}>
+        {estado === "guardando" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : estado === "guardado" ? <Check className="h-4 w-4" aria-hidden="true" /> : null}
+        {estado === "guardado" ? "Guardado" : "Guardar avance"}
+      </button>
+    </div>
+  );
+}
+
 /** Ficha del cliente con los mismos campos que el registro del taller; desde aquí se registra su equipo. */
 function FichaCliente({ d, onGuardada, onBorrado }: { d: Detalle; onGuardada: () => void; onBorrado: () => void }) {
-  const inicial = () => Object.fromEntries(CAMPOS_FICHA.map((k) => [k, d.chat[k] ?? ""])) as Ficha;
-  const [f, setF] = useState<Ficha>(inicial);
+  const [f, setF] = useState<Ficha>(() => Object.fromEntries(CAMPOS_FICHA.map((k) => [k, d.chat[k] ?? ""])) as Ficha);
   const [estado, setEstado] = useState<"" | "guardando" | "guardado">("");
   const [error, setError] = useState("");
   const tocados = useRef(new Set<string>());
@@ -66,41 +125,152 @@ function FichaCliente({ d, onGuardada, onBorrado }: { d: Detalle; onGuardada: ()
   const cambiar = (k: keyof Ficha) => (e: { target: { value: string } }) => { tocados.current.add(k); setF({ ...f, [k]: e.target.value }); setEstado(""); };
 
   return (
-    <aside aria-label="Ficha del cliente" className="space-y-3 overflow-y-auto border-white/[0.07] p-4 max-xl:max-h-[45svh] max-xl:border-b xl:w-[320px] xl:border-l">
-      <p className="text-sm text-white/50">Mismos datos que el registro del taller. La IA llena los vacíos con lo que el cliente cuenta.</p>
-      {CAMPOS_FICHA.map((k) => (
-        <label key={k} className="block text-sm text-white/70">
-          {ETIQUETAS[k]}
-          {k === "como" || k === "tipo" ? (
-            <select value={f[k]} onChange={cambiar(k)} className={`${INPUT} cursor-pointer [&>option]:bg-[#151515]`}>
-              <option value="">—</option>
-              {OPCIONES[k].map((o) => <option key={o}>{o}</option>)}
-              {f[k] && !OPCIONES[k].includes(f[k]) && <option>{f[k]}</option>}
-            </select>
-          ) : k === "falla" ? (
-            <textarea value={f[k]} onChange={cambiar(k)} rows={2} className={`${INPUT} h-auto py-2`} />
-          ) : (
-            <input value={f[k]} onChange={cambiar(k)} inputMode={k === "dni" ? "numeric" : k === "correo" ? "email" : undefined} className={INPUT} />
-          )}
-        </label>
-      ))}
-      {error && <p role="alert" className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-[#ff9b80]">{error}</p>}
-      <div className="flex flex-wrap gap-2 pt-1">
-        <button onClick={guardar} disabled={estado === "guardando"} className={`${PRESS} rounded-full bg-white/[0.08] px-4 py-2 text-sm text-white hover:bg-white/[0.14] disabled:opacity-50`}>
-          {estado === "guardando" ? "Guardando…" : estado === "guardado" ? "Guardado" : "Guardar"}
-        </button>
-        <button onClick={registrar} className={`${PRESS} inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-black hover:bg-[#ff7a1f]`}>
-          <ClipboardPlus className="h-4 w-4" aria-hidden="true" /> Registrar equipo
-        </button>
-      </div>
+    <>
+      {d.casos.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium text-white">Sus equipos en el taller</h3>
+          {d.casos.map((c) => <AvanceCaso key={c.id} c={c} onGuardado={onGuardada} />)}
+        </section>
+      )}
+      <section className="space-y-3">
+        <h3 className="text-sm font-medium text-white">Datos del cliente</h3>
+        <p className="text-sm text-white/50">Los mismos del registro del taller. La IA llena los vacíos con lo que el cliente cuenta.</p>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+          {CAMPOS_FICHA.map((k) => (
+            <label key={k} className={`block text-sm text-white/70 ${k === "falla" ? "sm:col-span-2 xl:col-span-1" : ""}`}>
+              {ETIQUETAS[k]}
+              {k === "como" || k === "tipo" ? (
+                <select value={f[k]} onChange={cambiar(k)} className={`${INPUT} cursor-pointer [&>option]:bg-[#151515]`}>
+                  <option value="">—</option>
+                  {OPCIONES[k].map((o) => <option key={o}>{o}</option>)}
+                  {f[k] && !OPCIONES[k].includes(f[k]) && <option>{f[k]}</option>}
+                </select>
+              ) : k === "falla" ? (
+                <textarea value={f[k]} onChange={cambiar(k)} rows={2} className={`${INPUT} h-auto py-2`} />
+              ) : (
+                <input value={f[k]} onChange={cambiar(k)} inputMode={k === "dni" ? "numeric" : k === "correo" ? "email" : undefined} className={INPUT} />
+              )}
+            </label>
+          ))}
+        </div>
+        {error && <p role="alert" className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-[#ff9b80]">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button onClick={guardar} disabled={estado === "guardando"} className={CHICO_SUAVE}>
+            {estado === "guardando" ? "Guardando…" : estado === "guardado" ? <><Check className="h-4 w-4" aria-hidden="true" /> Guardado</> : "Guardar"}
+          </button>
+          <button onClick={registrar} className={CHICO_PRINCIPAL}><ClipboardPlus className="h-4 w-4" aria-hidden="true" /> Registrar equipo</button>
+        </div>
+      </section>
       <button onClick={borrar} className={`${PRESS} inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-sm text-white/45 hover:bg-red-500/10 hover:text-[#ff9b80]`}>
         <Trash2 className="h-4 w-4" aria-hidden="true" /> Borrar conversación
       </button>
-    </aside>
+    </>
   );
 }
 
-/** La conversación abierta: mensajes, IA, ficha y envío. */
+/** Cotización ordenada para el cliente: servicios del catálogo, repuestos con tu ganancia y descuento sugerido. */
+function Cotizador({ equipo, onUsar }: { equipo: string; onUsar: (mensaje: string) => void }) {
+  const [items, setItems] = useState<Item[]>([]);
+  const [desc, setDesc] = useState<number | null>(null); // null = usa el sugerido
+  const [nota, setNota] = useState("");
+  const [eq, setEq] = useState(equipo);
+  const [rep, setRep] = useState({ concepto: "", costo: "", margen: String(Math.round(MARGEN_REPUESTO * 100)) });
+  const [servicio, setServicio] = useState("");
+  const sig = useRef(1);
+
+  const sugerido = descuentoSugerido(items);
+  const descuento = desc ?? sugerido;
+  const c = cotizar(items, descuento);
+  const costo = Number(rep.costo);
+  const precioRep = costo > 0 ? precioRepuesto(costo, Number(rep.margen) / 100) : 0;
+
+  const agregarServicio = (i: number) => {
+    const s = SERVICIOS[i];
+    if (s) setItems([...items, { id: sig.current++, concepto: s.concepto, tipo: "servicio", costo: 0, precio: s.precio }]);
+    setServicio("");
+  };
+  const agregarRepuesto = () => {
+    if (!rep.concepto.trim() || !(costo > 0)) return;
+    setItems([...items, { id: sig.current++, concepto: rep.concepto.trim(), tipo: "repuesto", costo, precio: precioRep }]);
+    setRep({ ...rep, concepto: "", costo: "" });
+  };
+  const cambiarPrecio = (id: number, precio: number) => setItems(items.map((i) => (i.id === id ? { ...i, precio: Math.max(0, Math.round(precio) || 0) } : i)));
+
+  return (
+    <>
+      <label className="block text-sm text-white/70">
+        Equipo
+        <input value={eq} onChange={(e) => setEq(e.target.value)} placeholder="Ej.: PS5 (QF-0012)" className={INPUT} />
+      </label>
+
+      <section className="space-y-2">
+        <h3 className="text-sm font-medium text-white">Servicio del catálogo</h3>
+        <select value={servicio} onChange={(e) => agregarServicio(Number(e.target.value))} aria-label="Agregar servicio del catálogo" className={`${INPUT} mt-0 cursor-pointer [&>option]:bg-[#151515]`}>
+          <option value="">Agregar servicio…</option>
+          {SERVICIOS.map((s, i) => <option key={i} value={i}>{s.concepto} · S/ {s.precio}</option>)}
+        </select>
+      </section>
+
+      <section className="space-y-2 rounded-2xl bg-white/[0.04] p-3 ring-1 ring-white/[0.06]">
+        <h3 className="text-sm font-medium text-white">Repuesto o reparación</h3>
+        <input value={rep.concepto} onChange={(e) => setRep({ ...rep, concepto: e.target.value })} placeholder="Ej.: Cambio de ventilador" aria-label="Concepto del repuesto" className={`${INPUT} mt-0`} />
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-xs text-white/55">Te cuesta (S/)<input value={rep.costo} onChange={(e) => setRep({ ...rep, costo: e.target.value })} inputMode="decimal" className={INPUT} /></label>
+          <label className="text-xs text-white/55">Ganancia (%)<input value={rep.margen} onChange={(e) => setRep({ ...rep, margen: e.target.value })} inputMode="numeric" className={INPUT} /></label>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-white/60">{precioRep > 0 ? <>Precio al cliente: <b className="text-white">S/ {precioRep}</b></> : "Escribe el costo"}</span>
+          <button onClick={agregarRepuesto} disabled={!rep.concepto.trim() || !(costo > 0)} className={`${CHICO_SUAVE} ml-auto`}><Plus className="h-4 w-4" aria-hidden="true" /> Agregar</button>
+        </div>
+      </section>
+
+      {items.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium text-white">Cotización</h3>
+          <ul className="space-y-1.5">
+            {items.map((i) => (
+              <li key={i.id} className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-sm">
+                <span className="min-w-0 flex-1 text-white">{i.concepto}{i.tipo === "repuesto" && <span className="block text-xs text-white/40">costo S/ {i.costo} · ganas S/ {i.precio - i.costo}</span>}</span>
+                <label className="flex items-center gap-1 text-white/50">S/
+                  <input value={i.precio} onChange={(e) => cambiarPrecio(i.id, Number(e.target.value))} inputMode="numeric" aria-label={`Precio de ${i.concepto}`}
+                    className="h-8 w-20 rounded-lg bg-white/[0.06] px-2 text-right text-white ring-1 ring-white/[0.06] focus:outline-none focus:ring-2 focus:ring-primary" />
+                </label>
+                <button onClick={() => setItems(items.filter((x) => x.id !== i.id))} aria-label={`Quitar ${i.concepto}`} className={`${ICONO} h-8 w-8`}><X className="h-4 w-4" /></button>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-center gap-1.5 text-sm text-white/60">
+            Descuento en servicios:
+            {[0, 0.05, 0.1, 0.15].map((p) => (
+              <button key={p} aria-pressed={descuento === p} onClick={() => setDesc(p)}
+                className={`${PRESS} rounded-full px-2.5 py-1 ${descuento === p ? "bg-white font-medium text-black" : "bg-white/[0.06] text-white/75 hover:bg-white/[0.12]"}`}>
+                {p ? `${p * 100}%` : "No"}
+              </button>
+            ))}
+          </div>
+          {sugerido > 0 && desc === null && <p className="text-xs text-[#fcd34d]">Sugerido: {sugerido * 100}% en el servicio por combo con la reparación; ayuda a cerrar sin tocar el precio del repuesto.</p>}
+          <dl className="space-y-1 rounded-xl bg-white/[0.04] p-3 text-sm">
+            {c.rebaja > 0 && <div className="flex justify-between text-white/60"><dt>Subtotal</dt><dd>S/ {c.subtotal}</dd></div>}
+            {c.rebaja > 0 && <div className="flex justify-between text-white/60"><dt>Descuento</dt><dd>-S/ {c.rebaja}</dd></div>}
+            <div className="flex justify-between font-medium text-white"><dt>Total al cliente</dt><dd>S/ {c.total}</dd></div>
+            <div className={`flex justify-between ${c.bajo ? "text-[#ff9b80]" : "text-[#4ade80]"}`}><dt>Tu ganancia (no se envía)</dt><dd>S/ {c.ganancia}</dd></div>
+            {c.bajo && <p className="text-xs text-[#ff9b80]">Ganancia baja para este total: revisa el precio o el descuento.</p>}
+          </dl>
+          <label className="block text-sm text-white/70">
+            Nota opcional
+            <textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={2} placeholder="Ej.: El ventilador es original Sony. Lo tengo listo en 2 días." className={`${INPUT} h-auto py-2`} />
+          </label>
+          <button onClick={() => onUsar(mensajeCotizacion({ equipo: eq, items, descuento, nota }))} className={`${CHICO_PRINCIPAL} w-full`}>
+            <Send className="h-4 w-4" aria-hidden="true" /> Pasar al mensaje
+          </button>
+          <p className="text-xs text-white/40">Los costos y tu ganancia se quedan en esta pantalla: no se guardan ni se envían.</p>
+        </section>
+      )}
+    </>
+  );
+}
+
+/** La conversación abierta: mensajes, IA, ficha, cotizador y envío. */
 function Conversacion({ wa, auto, onVolver, onCambio }: { wa: string; auto: boolean | null; onVolver: () => void; onCambio: () => void }) {
   const [d, setD] = useState<Detalle | null>(null);
   const [texto, setTexto] = useState("");
@@ -108,8 +278,9 @@ function Conversacion({ wa, auto, onVolver, onCambio }: { wa: string; auto: bool
   const [ocupado, setOcupado] = useState<"" | "sugiriendo" | "respondiendo" | "enviando" | "retomando">("");
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
-  const [ficha, setFicha] = useState(false);
+  const [panel, setPanel] = useState<Panel>(null);
   const fondo = useRef<HTMLDivElement>(null);
+  const caja = useRef<HTMLTextAreaElement>(null);
   const sugeridoPara = useRef(0);
   const borradorDe = useRef<string | null>(null);
 
@@ -140,12 +311,12 @@ function Conversacion({ wa, auto, onVolver, onCambio }: { wa: string; auto: bool
 
   const ultimo = d?.mensajes[d.mensajes.length - 1];
   // Si la IA no va a responder sola (apagada o en pausa), prepara una sugerencia al llegar un mensaje del cliente.
-  const iaSola = !!d && auto && !!d.chat.ia && !enPausa(d.chat);
+  const iaSola = !!d && !!auto && !!d.chat.ia && !enPausa(d.chat);
   useEffect(() => {
     if (!d || auto === null || iaSola || d.chat.borrador || !abierta(d.chat)) return;
     if (ultimo?.de === "cliente" && sugeridoPara.current !== ultimo.id && !texto.trim()) { sugeridoPara.current = ultimo.id; sugerir(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ultimo?.id, iaSola]);
+  }, [ultimo?.id, iaSola, auto]);
   useEffect(() => { fondo.current?.scrollIntoView({ block: "end" }); }, [d?.mensajes.length]);
 
   const accion = async (tipo: "enviando" | "respondiendo" | "retomando", fn: () => Promise<unknown>) => {
@@ -173,39 +344,62 @@ function Conversacion({ wa, auto, onVolver, onCambio }: { wa: string; auto: bool
     setD({ ...d, chat: { ...d.chat, etapa: e } });
     try { await api("etapa_chat", { wa, etapa: e }); onCambio(); } catch (err) { setError((err as Error).message); }
   };
+  const usarCotizacion = (m: string) => {
+    setTexto(m);
+    setPanel(null);
+    if (d?.chat.etapa === "nuevo") etapa("cotizado");
+    setTimeout(() => caja.current?.focus(), 0);
+  };
 
   if (!d) return <div className="grid flex-1 place-items-center">{error ? <p className="text-[#ff9b80]">{error}</p> : <Loader2 className="h-7 w-7 animate-spin text-white/50" aria-label="Cargando" />}</div>;
   const cierra = d.chat.ultimo_cliente ? Date.parse(d.chat.ultimo_cliente) + VENTANA : 0;
   const ventana = abierta(d.chat);
-  const estadoIA = !d.chat.ia ? "IA apagada en este chat" : enPausa(d.chat) ? `IA en pausa hasta las ${new Date(d.chat.pausa!).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })} (respondiste tú)` : auto ? "La IA responde sola" : "La IA sugiere; tú envías";
+  const estadoIA = !d.chat.ia ? "IA apagada en este chat" : enPausa(d.chat) ? `IA en pausa hasta las ${horaCorta(d.chat.pausa!)} (respondiste tú)` : auto ? "La IA responde sola" : "La IA sugiere; tú envías";
   const numero = !d.chat.wa.includes(".");
+  const equipo = d.casos[0] ? `${d.casos[0].equipo} (${d.casos[0].numero})` : [d.chat.marca, d.chat.modelo].filter(Boolean).join(" ");
+  const alternar = (p: Panel) => setPanel(panel === p ? null : p);
+  const lateral = panel && (
+    <Lateral titulo={panel === "ficha" ? "Ficha del cliente" : "Cotizar"} onCerrar={() => setPanel(null)}>
+      {panel === "ficha"
+        ? <FichaCliente d={d} onGuardada={() => { cargar(); onCambio(); }} onBorrado={() => { onCambio(); onVolver(); }} />
+        : <Cotizador equipo={equipo} onUsar={usarCotizacion} />}
+    </Lateral>
+  );
 
   return (
     <section className="flex min-h-0 flex-1 flex-col xl:flex-row" aria-label={`Conversación con ${titulo(d.chat)}`}>
       <div className="flex min-h-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/[0.07] px-4 py-3">
-          <button onClick={onVolver} aria-label="Volver a la lista" className={`${PRESS} rounded-full p-2 text-white/70 hover:bg-white/[0.08] lg:hidden`}><ArrowLeft className="h-5 w-5" /></button>
+        <header className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-white/[0.07] px-3 py-2.5 sm:px-4">
+          <button onClick={onVolver} aria-label="Volver a la lista" className={`${ICONO} lg:hidden`}><ArrowLeft className="h-5 w-5" /></button>
           <div className="min-w-0 flex-1">
             <p className="truncate font-display text-lg font-bold text-white">{titulo(d.chat)}</p>
-            {d.chat.nombre && <p className="text-sm text-white/50">{telefonoChat(d.chat.wa)}</p>}
+            <p className="truncate text-sm text-white/50">
+              {d.chat.nombre ? telefonoChat(d.chat.wa) : ""}
+              {d.casos.map((c) => (
+                <a key={c.id} href={`/taller/?qf=${c.id}`} title={ESTADOS[estadoDe(c.estado)]} className="ml-2 inline-flex items-center gap-1 font-mono text-primary underline-offset-4 hover:underline">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ background: COLOR_ESTADO[estadoDe(c.estado)] }} />{c.numero}
+                </a>
+              ))}
+            </p>
           </div>
-          {d.casos.map((c) => (
-            <a key={c.id} href={`/taller/?qf=${c.id}`} className={`${PRESS} inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1.5 font-mono text-sm text-primary hover:bg-white/[0.12]`} title={ESTADOS[estadoDe(c.estado)]}>
-              <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: COLOR_ESTADO[estadoDe(c.estado)] }} />{c.numero}
-            </a>
-          ))}
           <select value={d.chat.etapa} onChange={(e) => etapa(e.target.value)} aria-label="Etapa de la venta"
-            className={`${PRESS} h-9 cursor-pointer rounded-full bg-white/[0.08] px-3 text-sm text-white hover:bg-white/[0.14] [&>option]:bg-[#151515]`}>
+            className={`${PRESS} h-10 cursor-pointer rounded-full bg-white/[0.07] px-3 text-sm text-white hover:bg-white/[0.13] [&>option]:bg-[#151515]`}>
             {Object.entries(ETAPAS).map(([id, e]) => <option key={id} value={id}>{e.nombre}</option>)}
           </select>
-          <button onClick={() => setFicha(!ficha)} aria-pressed={ficha} aria-label="Ficha del cliente" title="Ficha del cliente"
-            className={`${PRESS} rounded-full p-2 hover:bg-white/[0.08] ${ficha ? "bg-white/[0.1] text-white" : "text-white/70 hover:text-white"}`}><UserRound className="h-5 w-5" /></button>
+          <button onClick={() => alternar("cotizar")} aria-pressed={panel === "cotizar"} title="Cotizar"
+            className={`${CHICO} ${panel === "cotizar" ? "bg-white text-black" : "bg-white/[0.07] text-white hover:bg-white/[0.13]"}`}>
+            <Calculator className="h-4 w-4" aria-hidden="true" /> <span className="hidden sm:inline">Cotizar</span>
+          </button>
+          <button onClick={() => alternar("ficha")} aria-pressed={panel === "ficha"} title="Ficha del cliente"
+            className={`${CHICO} ${panel === "ficha" ? "bg-white text-black" : "bg-white/[0.07] text-white hover:bg-white/[0.13]"}`}>
+            <UserRound className="h-4 w-4" aria-hidden="true" /> <span className="hidden sm:inline">Ficha</span>
+          </button>
           {numero && (
-            <a href={`https://wa.me/${d.chat.wa}`} target="_blank" rel="noopener noreferrer" aria-label="Abrir en WhatsApp" title="Abrir en WhatsApp"
-              className={`${PRESS} rounded-full p-2 text-white/70 hover:bg-white/[0.08] hover:text-white`}><ExternalLink className="h-5 w-5" /></a>
+            <a href={`https://wa.me/${d.chat.wa}`} target="_blank" rel="noopener noreferrer" aria-label="Abrir en WhatsApp" title="Abrir en WhatsApp" className={ICONO}>
+              <ExternalLink className="h-5 w-5" />
+            </a>
           )}
         </header>
-        {ficha && <div className="xl:hidden"><FichaCliente d={d} onGuardada={onCambio} onBorrado={() => { onCambio(); onVolver(); }} /></div>}
 
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
           {d.mensajes.map((m) => (
@@ -225,14 +419,14 @@ function Conversacion({ wa, auto, onVolver, onCambio }: { wa: string; auto: bool
         <div className="border-t border-white/[0.07] p-3 sm:p-4">
           <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
             <span className="inline-flex items-center gap-1.5 text-white/55"><Bot className="h-4 w-4" aria-hidden="true" /> {estadoIA}</span>
-            <button onClick={() => cambiarIA(!d.chat.ia || enPausa(d.chat))} className={`${PRESS} rounded-full px-2.5 py-1 text-white/70 underline-offset-4 hover:bg-white/[0.08] hover:text-white`}>
+            <button onClick={() => cambiarIA(!d.chat.ia || enPausa(d.chat))} className={`${PRESS} rounded-full px-2.5 py-1 text-white/70 hover:bg-white/[0.08] hover:text-white`}>
               {!d.chat.ia ? "Encender" : enPausa(d.chat) ? "Reanudar ya" : "Apagar en este chat"}
             </button>
           </div>
           {atencion && (
             <p className="mb-2 flex items-start gap-2 rounded-xl bg-[#fbbf24]/10 px-3 py-2 text-sm text-[#fcd34d] ring-1 ring-[#fbbf24]/30">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> <span className="flex-1">{atencion}</span>
-              <button onClick={descartar} aria-label="Descartar aviso" className="rounded p-0.5 hover:bg-white/10"><X className="h-4 w-4" /></button>
+              <button onClick={descartar} aria-label="Descartar aviso" className={`${PRESS} rounded-full p-0.5 hover:bg-white/10`}><X className="h-4 w-4" /></button>
             </p>
           )}
           {aviso && <p className="mb-2 text-sm text-white/55">{aviso}</p>}
@@ -241,40 +435,38 @@ function Conversacion({ wa, auto, onVolver, onCambio }: { wa: string; auto: bool
             <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-white/55">
               <span className="flex-1">Pasaron más de 24 h desde su último mensaje: WhatsApp solo deja escribirle con una plantilla aprobada.</span>
               {d.plantilla
-                ? <button onClick={retomar} disabled={!!ocupado} className={`${PRESS} inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-4 py-2 text-white hover:bg-white/[0.14] disabled:opacity-50`}>
+                ? <button onClick={retomar} disabled={!!ocupado} className={CHICO_SUAVE}>
                     {ocupado === "retomando" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />} Retomar con plantilla
                   </button>
                 : <span>Aún no hay plantilla configurada.</span>}
             </div>
           )}
-          <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={4} disabled={!ventana}
+          <textarea ref={caja} value={texto} onChange={(e) => setTexto(e.target.value)} rows={texto.split("\n").length > 4 ? 8 : 4} disabled={!ventana}
             placeholder={ocupado === "sugiriendo" || ocupado === "respondiendo" ? "La IA está preparando una respuesta…" : "Escribe tu respuesta"} aria-label="Respuesta"
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && texto.trim() && ventana) enviar(); }}
-            className="w-full resize-y rounded-xl bg-white/[0.06] px-4 py-3 text-base leading-relaxed text-white ring-1 ring-white/[0.06] placeholder:text-white/35 focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
+            className="w-full resize-y rounded-xl bg-white/[0.06] px-4 py-3 text-base leading-relaxed text-white ring-1 ring-white/[0.06] transition-[box-shadow,background-color] placeholder:text-white/35 hover:bg-white/[0.08] focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button onClick={sugerir} disabled={!!ocupado || !ventana} className={`${PRESS} inline-flex items-center gap-2 rounded-full bg-white/[0.08] px-4 py-2.5 text-sm text-white hover:bg-white/[0.14] disabled:opacity-50`}>
+            <button onClick={sugerir} disabled={!!ocupado || !ventana} className={CHICO_SUAVE}>
               {ocupado === "sugiriendo" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />} {texto.trim() ? "Otra sugerencia" : "Sugerir"}
             </button>
             {ultimo?.de === "cliente" && (
-              <button onClick={responderIA} disabled={!!ocupado || !ventana} title="La IA responde y envía. Si algo necesita tu criterio, te deja el borrador."
-                className={`${PRESS} inline-flex items-center gap-2 rounded-full bg-white/[0.08] px-4 py-2.5 text-sm text-white hover:bg-white/[0.14] disabled:opacity-50`}>
+              <button onClick={responderIA} disabled={!!ocupado || !ventana} title="La IA responde y envía. Si algo necesita tu criterio, te deja el borrador." className={CHICO_SUAVE}>
                 {ocupado === "respondiendo" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Bot className="h-4 w-4" aria-hidden="true" />} Responder con IA
               </button>
             )}
             {ventana && (
               <span className="text-xs text-white/40">
-                Hasta las {new Date(cierra).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}{new Date(cierra).toDateString() !== new Date().toDateString() ? " de mañana" : ""}
+                Hasta las {horaCorta(cierra)}{new Date(cierra).toDateString() !== new Date().toDateString() ? " de mañana" : ""}
               </span>
             )}
-            <button onClick={enviar} disabled={!!ocupado || !texto.trim() || !ventana}
-              className={`${PRESS} ml-auto inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-base font-medium text-black hover:bg-[#ff7a1f] disabled:opacity-50`}>
+            <button onClick={enviar} disabled={!!ocupado || !texto.trim() || !ventana} className={`${CHICO_PRINCIPAL} ml-auto px-5 py-2.5 text-base`}>
               {ocupado === "enviando" ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Send className="h-5 w-5" aria-hidden="true" />} Enviar
             </button>
           </div>
           <p className="mt-1.5 hidden text-xs text-white/35 sm:block">Al enviar tú, la IA se pausa 12 h en este chat. Ctrl + Enter envía.</p>
         </div>
       </div>
-      {ficha && <div className="hidden min-h-0 xl:flex"><FichaCliente d={d} onGuardada={onCambio} onBorrado={() => { onCambio(); onVolver(); }} /></div>}
+      {lateral}
     </section>
   );
 }
@@ -341,7 +533,7 @@ const MensajesPage = () => {
     return (
       <main className="grid min-h-[100svh] place-items-center bg-[#050505] px-5 text-center">
         <div><p className="text-lg text-white">Los mensajes son solo para el administrador.</p>
-          <a href="/taller/" className="mt-4 inline-block rounded-full bg-primary px-6 py-3 font-medium text-black hover:bg-[#ff7a1f]">Entrar al taller</a></div>
+          <a href="/taller/" className={`${CHICO_PRINCIPAL} mt-4 px-6 py-3 text-base`}>Entrar al taller</a></div>
       </main>
     );
   }
@@ -356,47 +548,45 @@ const MensajesPage = () => {
 
   return (
     <div className="flex h-[100svh] flex-col bg-[#050505]">
-      <header className="flex flex-wrap items-center gap-3 border-b border-white/[0.07] px-4 py-3 md:px-6">
-        <a href="/taller/" className="text-xl font-bold text-white transition-opacity hover:opacity-80">QUICK<span className="text-primary">FIX</span> <span className="font-normal text-white/50">· Mensajes</span></a>
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/[0.07] px-4 py-3 md:px-6">
+        <a href="/taller/" className="mr-1 text-xl font-bold text-white transition-opacity hover:opacity-80 sm:text-2xl">QUICK<span className="text-primary">FIX</span></a>
+        <PanelNav actual="mensajes" />
         <button role="switch" aria-checked={!!auto} onClick={cambiarAuto} disabled={auto === null}
-          className={`${PRESS} ml-auto inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-40 ${auto ? "bg-primary/[0.16] text-primary" : "bg-white/[0.06] text-white/70 hover:bg-white/[0.12]"}`}>
+          title={auto ? "La IA responde sola. Toca para apagar." : "La IA solo sugiere. Toca para que responda sola."}
+          className={`${CHICO} ml-auto disabled:opacity-40 ${auto ? "bg-primary/[0.16] text-primary hover:bg-primary/[0.24]" : "bg-white/[0.07] text-white/75 hover:bg-white/[0.13] hover:text-white"}`}>
           <span aria-hidden="true" className={`relative h-5 w-9 rounded-full transition-colors ${auto ? "bg-primary" : "bg-white/20"}`}>
             <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-[left] ${auto ? "left-[18px]" : "left-0.5"}`} />
           </span>
-          <Bot className="h-4 w-4" aria-hidden="true" /> Respuestas automáticas
+          <Bot className="h-4 w-4" aria-hidden="true" /> <span className="hidden sm:inline">Respuestas automáticas</span><span className="sm:hidden">IA sola</span>
         </button>
-        <a href="/taller/" className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm text-white/60 transition-colors hover:bg-white/[0.08] hover:text-white"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Taller</a>
+        <button onClick={async () => { await api("salir", {}); setRol(null); }} aria-label="Salir" title="Salir" className={ICONO}><LogOut className="h-5 w-5" /></button>
       </header>
       <div className="flex min-h-0 flex-1">
-        <aside className={`min-h-0 w-full flex-col border-white/[0.07] lg:flex lg:w-[380px] lg:border-r ${abierto ? "hidden" : "flex"}`}>
+        <aside className={`min-h-0 w-full flex-col border-white/[0.07] lg:flex lg:w-[360px] lg:border-r xl:w-[380px] ${abierto ? "hidden" : "flex"}`}>
           <div className="space-y-2 p-3">
             <label className="relative block">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/45" aria-hidden="true" />
               <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar nombre, número o texto" aria-label="Buscar conversaciones"
-                className="h-11 w-full rounded-xl bg-white/[0.06] pl-10 pr-3 text-base text-white ring-1 ring-white/[0.06] placeholder:text-white/35 focus:outline-none focus:ring-2 focus:ring-primary" />
+                className="h-11 w-full rounded-xl bg-white/[0.06] pl-10 pr-3 text-base text-white ring-1 ring-white/[0.06] transition-[box-shadow,background-color] placeholder:text-white/35 hover:bg-white/[0.09] focus:outline-none focus:ring-2 focus:ring-primary" />
             </label>
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
+            <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:thin]">
               {filtros.map(([id, nombre]) => (
                 <button key={id} aria-pressed={filtro === id} onClick={() => setFiltro(id)}
-                  className={`${PRESS} shrink-0 rounded-full px-3 py-1.5 text-sm ${filtro === id ? "bg-white font-medium text-black" : "bg-white/[0.06] text-white/75 hover:bg-white/[0.12]"}`}>{nombre}</button>
+                  className={`${PRESS} shrink-0 rounded-full px-3 py-1.5 text-sm ${filtro === id ? "bg-white font-medium text-black" : "bg-white/[0.06] text-white/75 hover:bg-white/[0.12] hover:text-white"}`}>{nombre}</button>
               ))}
             </div>
             {(porResponder.length > 0 || lote) && (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-sm text-white/70">
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white/[0.04] px-3 py-2 text-sm text-white/70 ring-1 ring-white/[0.06]">
                 {lote
                   ? <span className="flex-1" aria-live="polite">{trabajando ? `Respondiendo ${lote.hechos + 1} de ${lote.total}…` : `Listo: ${lote.enviados} enviadas, ${lote.revisar} para revisar.`}</span>
                   : <span className="flex-1">{porResponder.length} sin responder dentro de las 24 h</span>}
-                {!trabajando && porResponder.length > 0 && (
-                  <button onClick={responderTodos} className={`${PRESS} inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1.5 text-white hover:bg-white/[0.14]`}>
-                    <Bot className="h-4 w-4" aria-hidden="true" /> Responder con IA
-                  </button>
-                )}
+                {!trabajando && porResponder.length > 0 && <button onClick={responderTodos} className={CHICO_SUAVE}><Bot className="h-4 w-4" aria-hidden="true" /> Responder con IA</button>}
                 {trabajando && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               </div>
             )}
           </div>
           {error && <p role="alert" className="mx-3 rounded-xl bg-red-500/10 px-3 py-2 text-sm text-[#ff9b80]">{error}</p>}
-          <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+          <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
             {!chats && <Loader2 className="mx-auto mt-10 h-6 w-6 animate-spin text-white/50" aria-label="Cargando" />}
             {chats && !visibles.length && (
               <li className="px-4 py-10 text-center text-sm text-white/50">
@@ -407,7 +597,7 @@ const MensajesPage = () => {
             {visibles.map((c) => (
               <li key={c.wa}>
                 <button onClick={() => abrir(c.wa)} aria-current={abierto === c.wa}
-                  className={`${PRESS} flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left hover:bg-white/[0.06] ${abierto === c.wa ? "bg-white/[0.08]" : ""}`}>
+                  className={`${PRESS} flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left ${abierto === c.wa ? "bg-white/[0.09] ring-1 ring-white/[0.08]" : "hover:bg-white/[0.05]"}`}>
                   <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: ETAPAS[c.etapa]?.color }} title={ETAPAS[c.etapa]?.nombre} />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
@@ -427,7 +617,7 @@ const MensajesPage = () => {
         </aside>
         <div className={`min-h-0 flex-1 flex-col ${abierto ? "flex" : "hidden lg:flex"}`}>
           {abierto ? <Conversacion key={abierto} wa={abierto} auto={auto} onVolver={() => abrir(null)} onCambio={cargar} />
-            : <div className="grid flex-1 place-items-center text-white/40"><p>Elige una conversación</p></div>}
+            : <div className="grid flex-1 place-items-center text-center text-white/40"><div><MessageCircle className="mx-auto mb-2 h-10 w-10 text-white/15" aria-hidden="true" /><p>Elige una conversación</p></div></div>}
         </div>
       </div>
     </div>
