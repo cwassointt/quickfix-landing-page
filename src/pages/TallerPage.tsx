@@ -857,7 +857,7 @@ const TallerPage = () => {
           </a>
           {rol && (
             <span className="flex flex-wrap items-center gap-2">
-              {rol === "admin" && <PanelNav actual="taller" />}
+              <PanelNav actual="taller" rol={rol} />
               <button onClick={() => setMenu(true)} className={`${SUAVE} px-4 lg:hidden`}>
                 <PanelLeft className="h-5 w-5" aria-hidden="true" /> Casos
               </button>

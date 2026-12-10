@@ -41,6 +41,7 @@ for (const head of [
   { path: "/taller/", title: "Taller | QuickFix", description: "Uso interno.", jsonLd: [] },
   { path: "/seguimiento/", title: "Seguimiento de tu equipo | QuickFix", description: "Mira cómo va la reparación de tu equipo en QuickFix.", jsonLd: [] },
   { path: "/mensajes/", title: "Mensajes | QuickFix", description: "Uso interno.", jsonLd: [] },
+  { path: "/agenda/", title: "Agenda | QuickFix", description: "Uso interno.", jsonLd: [] },
 ]) {
   const file = path.join(dist, head.path, "index.html");
   fs.mkdirSync(path.dirname(file), { recursive: true });
