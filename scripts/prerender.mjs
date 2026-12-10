@@ -8,7 +8,7 @@ const SITE = "https://quickfix.pe";
 const dist = path.resolve("dist");
 const ssrDir = path.resolve("dist-ssr");
 const template = fs.readFileSync(path.join(dist, "index.html"), "utf8");
-const { render, heads } = await import(pathToFileURL(path.join(ssrDir, "entry-server.js")).href);
+const { render, heads, conocimiento } = await import(pathToFileURL(path.join(ssrDir, "entry-server.js")).href);
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 // Reemplazos con función: el texto puede traer "$" y no debe interpretarse como patrón.
@@ -40,12 +40,16 @@ for (const head of [
   { path: "/recepcion/", title: "Registra tu equipo | QuickFix", description: "Registra el equipo que dejas en QuickFix y recibe tu número de orden.", jsonLd: [] },
   { path: "/taller/", title: "Taller | QuickFix", description: "Uso interno.", jsonLd: [] },
   { path: "/seguimiento/", title: "Seguimiento de tu equipo | QuickFix", description: "Mira cómo va la reparación de tu equipo en QuickFix.", jsonLd: [] },
+  { path: "/mensajes/", title: "Mensajes | QuickFix", description: "Uso interno.", jsonLd: [] },
 ]) {
   const file = path.join(dist, head.path, "index.html");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, page(head, render(head.path), { noindex: true }));
   console.log(`prerender ${head.path} (noindex)`);
 }
+
+// Lo que sabe el asistente de WhatsApp (solo datos públicos de la web); lo lee recepcion.php.
+fs.writeFileSync(path.join(dist, "api", "conocimiento.txt"), conocimiento());
 
 // 404 para Apache (ErrorDocument 404 /404.html): fuera del índice de Google.
 fs.writeFileSync(

@@ -3,7 +3,7 @@
 // Los datos viven fuera de public_html, en /home/quickfix/recepcion/ (config.php y recepcion.sqlite),
 // así nadie puede descargarlos desde internet y nunca pasan por GitHub.
 //
-// Acciones (?accion=):  crear (público) · sesion · entrar · salir · lista · orden · actualizar · editar · borrar · renumerar · recibir · foto · leer · csv · informe · preguntas · redactar · borrador · foto_entrada · borrar_foto · seguimiento (público)
+// Acciones (?accion=):  crear (público) · sesion · entrar · salir · lista · orden · actualizar · editar · borrar · renumerar · recibir · foto · leer · csv · informe · preguntas · redactar · borrador · foto_entrada · borrar_foto · seguimiento (público) · whatsapp (webhook de Meta) · chats · chat · sugerir · enviar_chat · etapa_chat
 
 declare(strict_types=1);
 date_default_timezone_set('America/Lima');
@@ -22,6 +22,9 @@ const COLUMNAS_NUEVAS = ['llega' => 'TEXT', 'modo' => 'TEXT', 'direccion' => 'TE
 // Lo que necesita el tablero de cada caso (menú, buscador, filas). Sin la falla ni datos personales extra: la lista va completa, sin límite.
 const COLUMNAS_LISTA = 'id, creado, origen, nombre, whatsapp, tipo, marca, modelo, serie, servicio, liquido, abierto, estado, recibido, cambio, llega, modo, seguir, (placa IS NOT NULL) AS cotizada';
 const MAX_FOTOS_ENTRADA = 8;
+// WhatsApp Cloud API. shortcut: versión fija del Graph API; Meta la retira ~2 años después de publicarla, subirla cuando avise.
+const WA_API = 'https://graph.facebook.com/v23.0';
+const ETAPAS_CHAT = ['nuevo', 'cotizado', 'agendado', 'cliente', 'perdido'];
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -88,6 +91,10 @@ function db(): PDO
     // Pagos del cliente (adelanto, saldo): el saldo es presupuesto menos la suma.
     $pdo->exec('CREATE TABLE IF NOT EXISTS pagos (orden_id INTEGER NOT NULL, monto REAL NOT NULL, fecha TEXT NOT NULL)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS pagos_orden ON pagos (orden_id)');
+    // WhatsApp: una fila por conversación (wa = número con código de país) y sus mensajes.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chats (wa TEXT PRIMARY KEY, nombre TEXT, ultimo TEXT NOT NULL, ultimo_cliente TEXT, etapa TEXT NOT NULL DEFAULT 'nuevo', sin_leer INTEGER NOT NULL DEFAULT 0)");
+    $pdo->exec('CREATE TABLE IF NOT EXISTS mensajes (id INTEGER PRIMARY KEY AUTOINCREMENT, wa TEXT NOT NULL, de TEXT NOT NULL, texto TEXT NOT NULL, fecha TEXT NOT NULL, wamid TEXT UNIQUE, estado TEXT)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS mensajes_wa ON mensajes (wa, id)');
     // Clave del enlace público de seguimiento (24 hex, imposible de adivinar); la reciben también los casos antiguos.
     $pdo->exec("UPDATE ordenes SET seguir = lower(hex(randomblob(12))) WHERE seguir IS NULL");
     respaldar($pdo);
@@ -110,6 +117,96 @@ function respaldar(PDO $pdo): void
     $todos = glob("$DIR/respaldos/recepcion-*.sqlite") ?: [];
     rsort($todos);
     foreach (array_slice($todos, 14) as $viejo) @unlink($viejo);
+}
+
+/** Guarda un mensaje y pone al día su conversación. Meta reenvía avisos repetidos: el wamid único los descarta. */
+function guardarMensaje(string $wa, string $de, string $texto, string $fecha, ?string $wamid, ?string $nombre = null, string $estado = ''): void
+{
+    $pdo = db();
+    $q = $pdo->prepare('INSERT OR IGNORE INTO mensajes (wa, de, texto, fecha, wamid, estado) VALUES (?, ?, ?, ?, ?, ?)');
+    $q->execute([$wa, $de, mb_substr($texto, 0, 4000), $fecha, $wamid ?: null, $estado]);
+    if ($q->rowCount() !== 1) return;
+    $cliente = $de === 'cliente';
+    $pdo->prepare('INSERT INTO chats (wa, nombre, ultimo, ultimo_cliente, sin_leer) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(wa) DO UPDATE SET nombre = COALESCE(excluded.nombre, chats.nombre), ultimo = excluded.ultimo,
+        ultimo_cliente = COALESCE(excluded.ultimo_cliente, chats.ultimo_cliente), sin_leer = chats.sin_leer + excluded.sin_leer')
+        ->execute([$wa, $nombre, $fecha, $cliente ? $fecha : null, $cliente ? 1 : 0]);
+}
+
+/** Texto de un mensaje de WhatsApp; lo que no es texto queda como [foto], [audio]… (el archivo no se descarga). */
+function textoWhatsApp(array $m): string
+{
+    $t = (string) ($m['type'] ?? '');
+    switch ($t) {
+        case 'text': return (string) ($m['text']['body'] ?? '');
+        case 'image': case 'video': case 'document':
+            $c = trim((string) ($m[$t]['caption'] ?? ''));
+            return '[' . ['image' => 'foto', 'video' => 'video', 'document' => 'documento'][$t] . ']' . ($c !== '' ? " $c" : '');
+        case 'audio': return '[audio]';
+        case 'button': return (string) ($m['button']['text'] ?? '[botón]');
+        case 'interactive': return (string) ($m['interactive']['button_reply']['title'] ?? $m['interactive']['list_reply']['title'] ?? '[respuesta]');
+        case 'reaction': return '[reacción ' . ($m['reaction']['emoji'] ?? '') . ']';
+        case 'location': return '[ubicación]';
+        default: return "[$t]";
+    }
+}
+
+/** Lo que avisa Meta: mensajes nuevos, estados de entrega y lo que respondes desde la app del celular (coexistencia). */
+function webhookWhatsApp(array $d): void
+{
+    foreach ($d['entry'] ?? [] as $entrada) {
+        foreach ($entrada['changes'] ?? [] as $cambio) {
+            $v = $cambio['value'] ?? [];
+            $nombres = [];
+            foreach ($v['contacts'] ?? [] as $c) $nombres[(string) ($c['wa_id'] ?? '')] = mb_substr((string) ($c['profile']['name'] ?? ''), 0, 80) ?: null;
+            foreach ($v['messages'] ?? [] as $m) {
+                $wa = preg_replace('/\D/', '', (string) ($m['from'] ?? ''));
+                if ($wa !== '') guardarMensaje($wa, 'cliente', textoWhatsApp($m), date('c', (int) ($m['timestamp'] ?? time())), (string) ($m['id'] ?? ''), $nombres[$wa] ?? null);
+            }
+            foreach ($v['message_echoes'] ?? [] as $m) {
+                $wa = preg_replace('/\D/', '', (string) ($m['to'] ?? ''));
+                if ($wa !== '') guardarMensaje($wa, 'yo', textoWhatsApp($m), date('c', (int) ($m['timestamp'] ?? time())), (string) ($m['id'] ?? ''), null, 'sent');
+            }
+            foreach ($v['statuses'] ?? [] as $st) {
+                db()->prepare('UPDATE mensajes SET estado = ? WHERE wamid = ?')->execute([mb_substr((string) ($st['status'] ?? ''), 0, 20), (string) ($st['id'] ?? '')]);
+            }
+        }
+    }
+}
+
+/** Envía un texto libre por la Cloud API y devuelve su id (wamid). */
+function enviarWhatsApp(string $wa, string $texto): string
+{
+    global $CFG;
+    $token = trim((string) ($CFG['wa_token'] ?? ''));
+    $tel = trim((string) ($CFG['wa_phone_id'] ?? ''));
+    if ($token === '' || $tel === '') fallo('Falta conectar WhatsApp en config.php (wa_token y wa_phone_id).', 503);
+    try {
+        $r = postJson(WA_API . "/$tel/messages", ["Authorization: Bearer $token"], [
+            'messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $wa, 'type' => 'text',
+            'text' => ['preview_url' => true, 'body' => $texto],
+        ], 30);
+    } catch (RuntimeException $e) {
+        fallo('WhatsApp no aceptó el mensaje. Revisa la conexión con Meta e intenta de nuevo.', 502);
+    }
+    return (string) ($r['messages'][0]['id'] ?? '');
+}
+
+/** Borrador de respuesta con DeepSeek. Solo van los textos de la conversación: ni el número ni el nombre del cliente. */
+function sugerirRespuesta(array $hilo, string $clave): array
+{
+    $saber = (string) @file_get_contents(__DIR__ . '/conocimiento.txt');
+    $sistema = (require __DIR__ . '/chat-guia.php') . "\n\nCONOCIMIENTO (lo único que sabes de precios y servicios):\n$saber\nAhora: " . date('Y-m-d H:i') . ' (hora de Lima).';
+    $mensajes = [['role' => 'system', 'content' => $sistema]];
+    foreach ($hilo as $m) $mensajes[] = ['role' => $m['de'] === 'cliente' ? 'user' : 'assistant', 'content' => $m['texto']];
+    $json = postJson('https://api.deepseek.com/chat/completions', ['Authorization: Bearer ' . $clave], [
+        'model' => 'deepseek-v4-pro', 'thinking' => ['type' => 'disabled'], 'response_format' => ['type' => 'json_object'],
+        'temperature' => 0.5, 'max_tokens' => 800, 'messages' => $mensajes,
+    ], 60);
+    $datos = json_decode(trim((string) ($json['choices'][0]['message']['content'] ?? '')), true);
+    $respuesta = is_array($datos) ? trim((string) ($datos['respuesta'] ?? '')) : '';
+    if ($respuesta === '') throw new RuntimeException('sugerir');
+    return ['respuesta' => mb_substr($respuesta, 0, 4000), 'atencion' => mb_substr(trim((string) ($datos['atencion'] ?? '')), 0, 300)];
 }
 
 function pagos(int $id): array
@@ -753,6 +850,85 @@ try {
             $q = db()->prepare("UPDATE ordenes SET nota = ? WHERE seguir = ? AND estado IN ('entregado', 'devuelto')");
             $q->execute([$nota, $t]);
             if ($q->rowCount() !== 1) { anotar('seguir'); fallo('Podrás calificarnos cuando recojas tu equipo.', 409); }
+            responder(['ok' => true]);
+
+        case 'GET whatsapp':
+            // Meta verifica la URL del webhook una sola vez, cuando lo configuras.
+            $vt = (string) ($CFG['wa_verify_token'] ?? '');
+            if ($vt !== '' && ($_GET['hub_mode'] ?? '') === 'subscribe' && hash_equals($vt, (string) ($_GET['hub_verify_token'] ?? ''))) {
+                header('Content-Type: text/plain; charset=utf-8');
+                echo (string) ($_GET['hub_challenge'] ?? '');
+                exit;
+            }
+            fallo('No autorizado.', 403);
+
+        case 'POST whatsapp':
+            // Solo Meta: la firma con el secreto de la app prueba que el aviso viene de ellos.
+            $raw = (string) file_get_contents('php://input');
+            $secreto = (string) ($CFG['wa_app_secret'] ?? '');
+            if ($secreto === '' || !hash_equals('sha256=' . hash_hmac('sha256', $raw, $secreto), (string) ($_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? ''))) fallo('Firma inválida.', 401);
+            $d = json_decode($raw, true);
+            if (is_array($d)) webhookWhatsApp($d);
+            responder(['ok' => true]);
+
+        case 'GET chats':
+            exigir('admin');
+            // shortcut: las 300 conversaciones más recientes; si no alcanza, paginar.
+            responder(['chats' => db()->query("SELECT c.wa, c.nombre, c.ultimo, c.ultimo_cliente, c.etapa, c.sin_leer,
+                (SELECT texto FROM mensajes m WHERE m.wa = c.wa ORDER BY m.id DESC LIMIT 1) AS texto,
+                (SELECT de FROM mensajes m WHERE m.wa = c.wa ORDER BY m.id DESC LIMIT 1) AS de
+                FROM chats c ORDER BY c.ultimo DESC LIMIT 300")->fetchAll()]);
+
+        case 'GET chat':
+            exigir('admin');
+            $wa = preg_replace('/\D/', '', (string) ($_GET['wa'] ?? ''));
+            $q = db()->prepare('SELECT * FROM chats WHERE wa = ?');
+            $q->execute([$wa]);
+            $chat = $q->fetch();
+            if (!$chat) fallo('No existe esa conversación.', 404);
+            $m = db()->prepare('SELECT * FROM (SELECT id, de, texto, fecha, estado FROM mensajes WHERE wa = ? ORDER BY id DESC LIMIT 200) ORDER BY id');
+            $m->execute([$wa]);
+            db()->prepare('UPDATE chats SET sin_leer = 0 WHERE wa = ?')->execute([$wa]);
+            // Si ya dejó equipos, sus casos (el taller guarda el celular con o sin 51, con espacios).
+            $c = db()->prepare("SELECT id, estado FROM ordenes WHERE substr(replace(replace(replace(whatsapp, ' ', ''), '-', ''), '+', ''), -9) = ? ORDER BY id DESC LIMIT 10");
+            $c->execute([substr($wa, -9)]);
+            $casos = array_map(function ($o) { return ['id' => (int) $o['id'], 'numero' => numero((int) $o['id']), 'estado' => $o['estado']]; }, $c->fetchAll());
+            responder(['chat' => $chat, 'mensajes' => $m->fetchAll(), 'casos' => $casos]);
+
+        case 'POST sugerir':
+            exigir('admin');
+            $claveIA = trim((string) ($CFG['deepseek_key'] ?? ''));
+            if ($claveIA === '') fallo('Falta la clave de DeepSeek en config.php.', 503);
+            if (demasiados('sugerir', 300, 3600)) fallo('Muchas sugerencias seguidas. Espera un rato.', 429);
+            $m = db()->prepare('SELECT * FROM (SELECT id, de, texto FROM mensajes WHERE wa = ? ORDER BY id DESC LIMIT 20) ORDER BY id');
+            $m->execute([preg_replace('/\D/', '', (string) (cuerpo()['wa'] ?? ''))]);
+            $hilo = $m->fetchAll();
+            if (!$hilo) fallo('No hay mensajes en esta conversación.', 404);
+            anotar('sugerir');
+            try { $sug = sugerirRespuesta($hilo, $claveIA); }
+            catch (RuntimeException $e) { fallo('La IA no respondió bien. Intenta de nuevo.', 502); }
+            responder($sug);
+
+        case 'POST enviar_chat':
+            exigir('admin');
+            $d = cuerpo();
+            $wa = preg_replace('/\D/', '', (string) ($d['wa'] ?? ''));
+            $texto = trim((string) ($d['texto'] ?? ''));
+            if ($texto === '' || mb_strlen($texto) > 4000) fallo('Escribe el mensaje (hasta 4000 caracteres).');
+            $q = db()->prepare('SELECT ultimo_cliente FROM chats WHERE wa = ?');
+            $q->execute([$wa]);
+            $ultimo = $q->fetchColumn();
+            if ($ultimo === false) fallo('No existe esa conversación.', 404);
+            // Regla de WhatsApp: texto libre solo hasta 24 h después del último mensaje del cliente.
+            if (!$ultimo || time() - strtotime((string) $ultimo) > 86400) fallo('Pasaron más de 24 horas desde su último mensaje: WhatsApp solo deja escribirle con una plantilla aprobada.', 409);
+            guardarMensaje($wa, 'yo', $texto, date('c'), enviarWhatsApp($wa, $texto), null, 'sent');
+            responder(['ok' => true]);
+
+        case 'POST etapa_chat':
+            exigir('admin');
+            $d = cuerpo();
+            if (!in_array($d['etapa'] ?? '', ETAPAS_CHAT, true)) fallo('Etapa inválida.');
+            db()->prepare('UPDATE chats SET etapa = ? WHERE wa = ?')->execute([$d['etapa'], preg_replace('/\D/', '', (string) ($d['wa'] ?? ''))]);
             responder(['ok' => true]);
 
         case 'GET csv':
