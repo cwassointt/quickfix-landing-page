@@ -78,7 +78,7 @@ function db(): PDO
     if ($pdo) return $pdo;
     $pdo = new PDO("sqlite:$DIR/recepcion.sqlite", null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
     $pdo->exec('PRAGMA journal_mode = WAL');
-    $pdo->exec('PRAGMA busy_timeout = 5000');
+    $pdo->exec('PRAGMA busy_timeout = 15000');
     $pdo->exec("CREATE TABLE IF NOT EXISTS ordenes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         creado TEXT NOT NULL, origen TEXT NOT NULL, ip TEXT,
@@ -285,8 +285,9 @@ function sugerirRespuesta(array $hilo, string $clave, string $contexto = ''): ar
     $saber = (string) @file_get_contents(__DIR__ . '/conocimiento.txt');
     $sistema = (require __DIR__ . '/chat-guia.php') . "\n\nCONOCIMIENTO (lo único que sabes de precios y servicios):\n$saber\n"
         . ($contexto !== '' ? "\n$contexto\n" : '') . 'Ahora: ' . date('Y-m-d H:i') . ' (hora de Lima).';
-    $mensajes = [['role' => 'system', 'content' => $sistema]];
-    foreach ($hilo as $m) $mensajes[] = ['role' => $m['de'] === 'cliente' ? 'user' : 'assistant', 'content' => $m['texto']];
+    // La conversación va como un solo mensaje (igual que el informe): con turnos user/assistant + modo JSON, DeepSeek devolvía vacío.
+    $chat = implode("\n", array_map(fn($m) => ($m['de'] === 'cliente' ? 'CLIENTE: ' : 'QUICKFIX: ') . $m['texto'], $hilo));
+    $mensajes = [['role' => 'system', 'content' => $sistema], ['role' => 'user', 'content' => "Conversación de WhatsApp (la más reciente al final):\n\n$chat\n\nEscribe el siguiente mensaje de QuickFix. Responde solo con el JSON."]];
     $json = postJson($CFG['deepseek_url'] ?? 'https://api.deepseek.com/chat/completions', ['Authorization: Bearer ' . $clave], [
         'model' => 'deepseek-v4-pro', 'thinking' => ['type' => 'disabled'], 'response_format' => ['type' => 'json_object'],
         'temperature' => 0.5, 'max_tokens' => 1500, 'messages' => $mensajes,
@@ -296,7 +297,7 @@ function sugerirRespuesta(array $hilo, string $clave, string $contexto = ''): ar
     $datos = jsonDeIA($texto);
     $respuesta = is_array($datos) ? trim((string) ($datos['respuesta'] ?? '')) : '';
     if ($respuesta === '') {
-        error_log('recepcion sugerir: fin=' . ($choice['finish_reason'] ?? '?') . ' ' . mb_substr($texto, 0, 200));
+        error_log('recepcion sugerir: fin=' . ($choice['finish_reason'] ?? '?') . ' campos=' . implode(',', array_keys($choice['message'] ?? [])) . ' tokens=' . ($json['usage']['completion_tokens'] ?? '?') . ' ' . mb_substr($texto, 0, 200));
         // Respondió en texto suelto: sirve como borrador, pero nunca se envía solo.
         if ($texto === '' || $texto[0] === '{') throw new RuntimeException('sugerir');
         $datos = ['respuesta' => $texto, 'atencion' => 'La IA respondió fuera de formato: revísalo antes de enviar.'];
