@@ -475,8 +475,9 @@ const RecepcionPage = () => {
                         aria-invalid={!!ver("acepta") || undefined} aria-describedby={ver("acepta") ? "error-acepta" : undefined}
                         className="mt-1 h-5 w-5 shrink-0 accent-[#FF6600]" />
                       <span>
-                        Acepto los <a href="/terminos/" target="_blank" className="text-primary underline underline-offset-4">términos</a> y la{" "}
-                        <a href="/garantia/" target="_blank" className="text-primary underline underline-offset-4">garantía</a> de QuickFix, y que me contacten por
+                        Acepto los <a href="/terminos/" target="_blank" className="text-primary underline underline-offset-4">términos</a>, la{" "}
+                        <a href="/garantia/" target="_blank" className="text-primary underline underline-offset-4">garantía</a> y la{" "}
+                        <a href="/privacidad/" target="_blank" className="text-primary underline underline-offset-4">política de privacidad</a> de QuickFix, y que me contacten por
                         WhatsApp sobre este equipo. Hice una copia de mis datos.
                       </span>
                     </label>

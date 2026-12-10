@@ -58,6 +58,7 @@ const Footer = () => {
               <a href="/componentes/" className={LINK}>Componentes</a>
               <a href="/garantia/" className={LINK}>Garantía</a>
               <a href="/terminos/" className={LINK}>Términos</a>
+              <a href="/privacidad/" className={LINK}>Privacidad</a>
             </p>
           </div>
         </div>

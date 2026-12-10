@@ -90,4 +90,56 @@ export const termsDoc: LegalDoc = {
     : "Para consultas sobre estos términos, escribe a quickfix.pe24@gmail.com.",
 };
 
-export const legalDocs = [warrantyDoc, termsDoc];
+// Ley 29733 (Protección de Datos Personales) y requisito de Meta para publicar la app de WhatsApp.
+export const privacyDoc: LegalDoc = {
+  slug: "privacidad",
+  title: "Política de privacidad",
+  description: "Qué datos personales recibe QuickFix al registrar tu equipo o escribir por WhatsApp, para qué se usan, con quién se comparten y cómo pedir que se borren.",
+  intro: "Cuido tus datos como cuido tu equipo. Aquí explico qué información recibo, para qué la uso y cómo puedes pedirme que la corrija o la borre. Responsable: QuickFix, Talambo 135, San Miguel, Lima, Perú · quickfix.pe24@gmail.com.",
+  sections: [
+    {
+      title: "Qué datos recibo",
+      paragraphs: [
+        "Cuando registras tu equipo en quickfix.pe/recepcion o en el taller: nombre, número de WhatsApp y, si los das, DNI, correo, distrito, dirección para el recojo y cómo nos conociste.",
+        "Del equipo: tipo, marca, modelo, número de serie, accesorios, la falla que describes, la clave para probarlo si me la das, y fotos de la etiqueta y del estado del equipo al recibirlo. Durante el servicio guardo el diagnóstico, el informe técnico, los pagos y, si respondes la encuesta, tu calificación.",
+        "Cuando me escribes por WhatsApp: tu número, el nombre de tu perfil y los mensajes de la conversación.",
+      ],
+    },
+    {
+      title: "Para qué los uso",
+      paragraphs: ["Solo para atenderte. Nunca vendo ni alquilo tus datos, y no los uso para publicidad de terceros."],
+      covers: [
+        "Identificar tu equipo, repararlo y entregártelo",
+        "Avisarte por WhatsApp cómo va, cotizar y responder tus consultas",
+        "Emitir el informe técnico y atender la garantía",
+        "Mostrarte el avance en tu enlace de seguimiento (solo tu primer nombre, el equipo y su estado)",
+      ],
+    },
+    {
+      title: "Con quién se comparten",
+      paragraphs: [
+        "WhatsApp (Meta): los mensajes viajan por WhatsApp Business, con las políticas de privacidad de Meta.",
+        "Inteligencia artificial: uso un proveedor de IA (actualmente DeepSeek) para leer la etiqueta del equipo, redactar el borrador del informe técnico y sugerirme respuestas en WhatsApp, que yo reviso antes de enviar. A la IA solo le envío lo técnico y el texto de los mensajes: nunca tu nombre, número, DNI, correo, distrito ni la clave de tu equipo. Ese proveedor puede procesar los datos en servidores fuera del Perú.",
+        "Mi proveedor de hosting guarda la base de datos en un servidor privado, fuera de la parte pública de la web, con una copia de seguridad diaria que se conserva 14 días.",
+      ],
+    },
+    {
+      title: "Cuánto tiempo los guardo",
+      paragraphs: [
+        "Mientras dure el servicio y su garantía, y lo que exija la ley. Puedes pedirme que los borre antes, salvo lo que deba conservar por una obligación legal o un reclamo en curso.",
+      ],
+    },
+    {
+      title: "Tus derechos",
+      paragraphs: [
+        "Puedes pedirme acceder a tus datos, corregirlos, borrarlos u oponerte a su uso (derechos ARCO de la Ley 29733). Escríbeme a quickfix.pe24@gmail.com o por WhatsApp desde el número que registraste; te respondo dentro del plazo legal.",
+        "Si no quedas conforme, puedes acudir a la Autoridad Nacional de Protección de Datos Personales del Ministerio de Justicia y Derechos Humanos.",
+      ],
+    },
+  ],
+  closing: GA_ID
+    ? "Esta web usa Google Analytics para contar visitas y clics de forma anónima, sin datos personales. Si cambio esta política, la publico en esta misma página."
+    : "Si cambio esta política, la publico en esta misma página.",
+};
+
+export const legalDocs = [warrantyDoc, termsDoc, privacyDoc];
