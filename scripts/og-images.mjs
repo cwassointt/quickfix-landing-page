@@ -31,6 +31,7 @@ const images = {
   componentes: "Componentes y upgrades",
   garantia: "Garantía",
   terminos: "Términos y condiciones",
+  privacidad: "Política de privacidad",
 };
 
 // Texto grande abajo a la izquierda, como el "QuickFix" del footer. El tamaño del título se ajusta al largo
