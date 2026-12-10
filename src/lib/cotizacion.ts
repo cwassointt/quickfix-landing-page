@@ -1,8 +1,9 @@
 // Cotizador de la bandeja de WhatsApp: arma el mensaje para el cliente con precios, descuento y total.
 // El costo de los repuestos se queda en el navegador: no se guarda, no va al servidor ni a la IA ni al cliente.
-import { diagnosis, maintenance, warranty } from "@/data/catalog";
+import { diagnosis, homeVisit, maintenance, warranty } from "@/data/catalog";
+import { travelFor } from "@/lib/quote";
 
-export type Item = { id: number; concepto: string; tipo: "servicio" | "repuesto"; costo: number; precio: number };
+export type Item = { id: number; concepto: string; tipo: "servicio" | "repuesto" | "traslado"; costo: number; precio: number };
 
 /** Ganancia que se suma al costo de un repuesto si no eliges otra. */
 export const MARGEN_REPUESTO = 0.35;
@@ -33,6 +34,20 @@ export const CATALOGO: { categoria: string; servicios: ServicioCatalogo[] }[] = 
   })),
   { categoria: "Diagnóstico", servicios: diagnosis.map((d) => ({ concepto: d.name, nombre: d.name, detalle: d.detail, precio: d.price, extras: [] })) },
 ];
+
+/** Distritos con tarifa de movilidad, de la zona más cercana a la más lejana. */
+export const DISTRITOS = homeVisit.zones.flatMap((z) => z.districts);
+
+/**
+ * Líneas de traslado (mismas tarifas que el cotizador de la web): a domicilio = visita + movilidad; recojo = solo movilidad.
+ * No llevan descuento: el combo solo rebaja servicios.
+ */
+export function traslado(modo: "domicilio" | "recojo", distrito: string): Opcion[] {
+  const mov = travelFor(distrito);
+  if (mov === undefined) return [];
+  const movilidad = { concepto: `Movilidad (${distrito})`, nombre: "Movilidad", precio: mov };
+  return modo === "domicilio" ? [{ concepto: "Visita a domicilio", nombre: "Visita", precio: homeVisit.fee }, movilidad] : [{ ...movilidad, concepto: `Recojo a domicilio (${distrito})` }];
+}
 
 /** Combo: si hay un repuesto o reparación y además servicios, sugiere descuento en los servicios. */
 export function descuentoSugerido(items: Item[]): number {

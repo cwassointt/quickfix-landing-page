@@ -107,7 +107,8 @@ export const includes: Record<string, string[]> = {
   pcs: ["Desarmado de todos los componentes", "Lavado químico y descontaminado", "Pasta Thermalright TF8 (13.8 W/mK)", "Gestión de cables", "Ventiladores lubricados", "Encerado mate"],
   gpus: ["Desarmado de la tarjeta", "Lavado químico y descontaminado", "Pasta Thermalright TF8 (13.8 W/mK)", "Ventiladores lubricados", "Encerado mate"],
   macbook: ["Desarmado completo", "Lavado químico y descontaminado", "Pasta térmica nueva", "Limpieza de teclado y pantalla", "Encerado mate"],
-  consolas: ["Desarmado completo", "Lavado químico y descontaminado", "Pasta térmica nueva", "Encerado mate"],
+  // PS5 no lleva pasta: su procesador usa metal líquido (incluido en su precio).
+  consolas: ["Desarmado completo", "Lavado químico y descontaminado", "PS4: pasta térmica nueva", "PS5: metal líquido renovado", "Encerado mate"],
 };
 
 /** Reparación a nivel de placa: precio desde, después del diagnóstico electrónico.

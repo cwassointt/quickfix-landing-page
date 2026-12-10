@@ -4,9 +4,10 @@ import {
 } from "lucide-react";
 import { PanelNav } from "@/components/PanelNav";
 import { CitaForm } from "@/components/CitaForm";
+import { homeVisit } from "@/data/catalog";
 import { mensajeCita } from "@/lib/agenda";
 import { CAMPOS_FICHA, COLOR_ESTADO, ESTADOS, OPCIONES, PREFILL, api, estadoDe, telefonoChat, type Ficha, type Rol } from "@/lib/recepcion";
-import { CATALOGO, MARGEN_REPUESTO, cotizar, descuentoSugerido, mensajeCotizacion, precioRepuesto, type Item } from "@/lib/cotizacion";
+import { CATALOGO, DISTRITOS, MARGEN_REPUESTO, cotizar, traslado, descuentoSugerido, mensajeCotizacion, precioRepuesto, type Item } from "@/lib/cotizacion";
 import { CHICO, CHICO_PRINCIPAL, CHICO_SUAVE, ICONO, PRESS } from "@/lib/ui";
 
 // Bandeja de WhatsApp (solo admin): los mensajes llegan por el webhook de Meta. La IA puede responder sola
@@ -210,6 +211,7 @@ function Cotizador({ equipo, onUsar }: { equipo: string; onUsar: (mensaje: strin
   const [rep, setRep] = useState({ concepto: "", costo: "", margen: String(Math.round(MARGEN_REPUESTO * 100)) });
   const [cat, setCat] = useState(() => CATALOGO.find((c) => c.categoria === categoriaDe(equipo))?.categoria ?? CATALOGO[0].categoria);
   const [buscar, setBuscar] = useState("");
+  const [visita, setVisita] = useState<{ modo: "" | "domicilio" | "recojo"; distrito: string }>({ modo: "", distrito: "" });
   const sig = useRef(1);
 
   const sugerido = descuentoSugerido(items);
@@ -232,6 +234,12 @@ function Cotizador({ equipo, onUsar }: { equipo: string; onUsar: (mensaje: strin
     if (!rep.concepto.trim() || !(costo > 0)) return;
     setItems([...items, { id: sig.current++, concepto: rep.concepto.trim(), tipo: "repuesto", costo, precio: precioRep }]);
     setRep({ ...rep, concepto: "", costo: "" });
+  };
+  // Domicilio o recojo: reemplaza las líneas de traslado anteriores (el precio se puede ajustar luego en la lista).
+  const elegirVisita = (v: typeof visita) => {
+    setVisita(v);
+    const nuevas = v.modo && v.distrito ? traslado(v.modo, v.distrito) : [];
+    setItems((xs) => [...xs.filter((i) => i.tipo !== "traslado"), ...nuevas.map((o) => ({ id: sig.current++, concepto: o.concepto, tipo: "traslado" as const, costo: 0, precio: o.precio }))]);
   };
   const cambiarPrecio = (id: number, precio: number) => setItems(items.map((i) => (i.id === id ? { ...i, precio: Math.max(0, Math.round(precio) || 0) } : i)));
 
@@ -305,6 +313,30 @@ function Cotizador({ equipo, onUsar }: { equipo: string; onUsar: (mensaje: strin
           <span className="text-sm text-white/60">{precioRep > 0 ? <>Precio al cliente: <b className="text-white">S/ {precioRep}</b></> : "Escribe el costo"}</span>
           <button onClick={agregarRepuesto} disabled={!rep.concepto.trim() || !(costo > 0)} className={`${CHICO_SUAVE} ml-auto`}><Plus className="h-4 w-4" aria-hidden="true" /> Agregar</button>
         </div>
+      </section>
+
+      <section className="space-y-2 rounded-2xl bg-white/[0.04] p-3 ring-1 ring-white/[0.06]">
+        <h3 className="text-sm font-medium text-white">Domicilio o recojo</h3>
+        <div className="flex flex-wrap gap-1.5">
+          {([["", "En el taller"], ["domicilio", "A domicilio"], ["recojo", "Recojo a domicilio"]] as const).map(([m, t]) => (
+            <button key={m} aria-pressed={visita.modo === m} onClick={() => elegirVisita({ ...visita, modo: m })}
+              className={`${PRESS} rounded-full px-3 py-1.5 text-sm ${visita.modo === m ? "bg-white font-medium text-black" : "bg-white/[0.06] text-white/75 hover:bg-white/[0.12] hover:text-white"}`}>
+              {t}
+            </button>
+          ))}
+        </div>
+        {visita.modo && (
+          <>
+            <select value={visita.distrito} onChange={(e) => elegirVisita({ ...visita, distrito: e.target.value })} aria-label="Distrito" className={`${INPUT} mt-0 cursor-pointer [&>option]:bg-[#151515]`}>
+              <option value="">Elige el distrito…</option>
+              {DISTRITOS.map((d) => <option key={d} value={d}>{d} · movilidad S/ {traslado("recojo", d)[0]?.precio}</option>)}
+            </select>
+            <p className="text-xs text-white/45">
+              {visita.modo === "domicilio" ? `Visita S/ ${homeVisit.fee} + movilidad. ` : "Solo movilidad: recojo el equipo y lo traigo al taller. "}
+              Otro distrito: agrégalo como reparación con el precio que acuerdes.
+            </p>
+          </>
+        )}
       </section>
 
       {items.length > 0 && (

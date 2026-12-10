@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CATALOGO, cotizar, descuentoSugerido, mensajeCotizacion, precioRepuesto, redondear, type Item } from "@/lib/cotizacion";
+import { CATALOGO, traslado, cotizar, descuentoSugerido, mensajeCotizacion, precioRepuesto, redondear, type Item } from "@/lib/cotizacion";
 
 const ventilador: Item = { id: 1, concepto: "Cambio de ventilador", tipo: "repuesto", costo: 160, precio: precioRepuesto(160) };
 const mant: Item = { id: 2, concepto: "Mantenimiento PlayStation 5", tipo: "servicio", costo: 0, precio: 140 };
@@ -35,5 +35,12 @@ describe("cotizador", () => {
     expect(ps5).toMatchObject({ concepto: "Mantenimiento PlayStation 5 (incluye metal líquido)", precio: 220 });
     expect(ps5!.extras.map((e) => e.nombre)).not.toContain("Metal líquido");
     expect(CATALOGO.map((c) => c.categoria)).toContain("Diagnóstico");
+  });
+  it("suma domicilio y recojo con las tarifas de la web, sin descuento", () => {
+    expect(traslado("domicilio", "Surco").map((o) => o.precio)).toEqual([50, 35]);
+    expect(traslado("recojo", "San Miguel")).toEqual([{ concepto: "Recojo a domicilio (San Miguel)", nombre: "Movilidad", precio: 15 }]);
+    expect(traslado("recojo", "Ate")).toEqual([]);
+    const vis: Item = { id: 3, concepto: "Visita a domicilio", tipo: "traslado", costo: 0, precio: 50 };
+    expect(cotizar([mant, vis], 0.1)).toMatchObject({ subtotal: 190, rebaja: 14, total: 176 });
   });
 });
