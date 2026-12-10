@@ -15,6 +15,7 @@ const RecepcionPage = lazy(() => import("./pages/RecepcionPage"));
 const TallerPage = lazy(() => import("./pages/TallerPage"));
 const SeguimientoPage = lazy(() => import("./pages/SeguimientoPage"));
 const MensajesPage = lazy(() => import("./pages/MensajesPage"));
+const AgendaPage = lazy(() => import("./pages/AgendaPage"));
 const Cargando = () => <div className="min-h-[100svh] bg-[#050505]" />;
 
 /** Rutas de la web. El router lo pone main.tsx (navegador) o entry-server.tsx (HTML pregenerado). */
@@ -41,6 +42,8 @@ const App = () => {
       <Route path="/taller" element={<Suspense fallback={<Cargando />}><TallerPage /></Suspense>} />
       <Route path="/seguimiento" element={<Suspense fallback={<Cargando />}><SeguimientoPage /></Suspense>} />
       <Route path="/mensajes" element={<Suspense fallback={<Cargando />}><MensajesPage /></Suspense>} />
+
+      <Route path="/agenda" element={<Suspense fallback={<Cargando />}><AgendaPage /></Suspense>} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );

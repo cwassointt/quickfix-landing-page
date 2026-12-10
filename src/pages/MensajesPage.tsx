@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  AlertTriangle, ArrowLeft, Bot, Calculator, Check, CheckCheck, ClipboardPlus, ExternalLink, Loader2, LogOut, MessageCircle, Plus, Search, Send, Sparkles, Trash2, UserRound, X,
+  AlertTriangle, ArrowLeft, Bot, Calculator, CalendarPlus, Check, CheckCheck, ClipboardPlus, ExternalLink, Loader2, LogOut, MessageCircle, Plus, Search, Send, Sparkles, Trash2, UserRound, X,
 } from "lucide-react";
 import { PanelNav } from "@/components/PanelNav";
+import { CitaForm } from "@/components/CitaForm";
+import { mensajeCita } from "@/lib/agenda";
 import { CAMPOS_FICHA, COLOR_ESTADO, ESTADOS, OPCIONES, PREFILL, api, estadoDe, telefonoChat, type Ficha, type Rol } from "@/lib/recepcion";
 import { MARGEN_REPUESTO, SERVICIOS, cotizar, descuentoSugerido, mensajeCotizacion, precioRepuesto, type Item } from "@/lib/cotizacion";
 import { CHICO, CHICO_PRINCIPAL, CHICO_SUAVE, ICONO, PRESS } from "@/lib/ui";
@@ -14,7 +16,7 @@ type Mensaje = { id: number; de: "cliente" | "yo" | "ia"; texto: string; fecha: 
 type Caso = { id: number; numero: string; estado: string; equipo: string; avance: string | null };
 type Detalle = { chat: Chat & Partial<Record<keyof Ficha, string | null>> & { borrador: string | null }; mensajes: Mensaje[]; casos: Caso[]; plantilla: boolean };
 type ResultadoIA = { resultado: "enviado" | "atencion" | "omitido"; motivo?: string; atencion?: string; respuesta?: string };
-type Panel = "ficha" | "cotizar" | null;
+type Panel = "ficha" | "cotizar" | "cita" | null;
 
 const ETAPAS: Record<string, { nombre: string; color: string }> = {
   nuevo: { nombre: "Nuevo", color: "#60a5fa" },
@@ -359,10 +361,13 @@ function Conversacion({ wa, auto, onVolver, onCambio }: { wa: string; auto: bool
   const equipo = d.casos[0] ? `${d.casos[0].equipo} (${d.casos[0].numero})` : [d.chat.marca, d.chat.modelo].filter(Boolean).join(" ");
   const alternar = (p: Panel) => setPanel(panel === p ? null : p);
   const lateral = panel && (
-    <Lateral titulo={panel === "ficha" ? "Ficha del cliente" : "Cotizar"} onCerrar={() => setPanel(null)}>
+    <Lateral titulo={panel === "ficha" ? "Ficha del cliente" : panel === "cita" ? "Agendar cita" : "Cotizar"} onCerrar={() => setPanel(null)}>
       {panel === "ficha"
         ? <FichaCliente d={d} onGuardada={() => { cargar(); onCambio(); }} onBorrado={() => { onCambio(); onVolver(); }} />
-        : <Cotizador equipo={equipo} onUsar={usarCotizacion} />}
+        : panel === "cita"
+          ? <CitaForm inicial={{ wa, orden_id: d.casos[0]?.id ?? null, titulo: [d.chat.nombre, equipo].filter(Boolean).join(" · ").slice(0, 100) }}
+              onGuardada={(c) => { setTexto(mensajeCita(c.inicio, c.tipo)); setPanel(null); cargar(); onCambio(); setTimeout(() => caja.current?.focus(), 0); }} />
+          : <Cotizador equipo={equipo} onUsar={usarCotizacion} />}
     </Lateral>
   );
 
@@ -389,6 +394,10 @@ function Conversacion({ wa, auto, onVolver, onCambio }: { wa: string; auto: bool
           <button onClick={() => alternar("cotizar")} aria-pressed={panel === "cotizar"} title="Cotizar"
             className={`${CHICO} ${panel === "cotizar" ? "bg-white text-black" : "bg-white/[0.07] text-white hover:bg-white/[0.13]"}`}>
             <Calculator className="h-4 w-4" aria-hidden="true" /> <span className="hidden sm:inline">Cotizar</span>
+          </button>
+          <button onClick={() => alternar("cita")} aria-pressed={panel === "cita"} title="Agendar cita"
+            className={`${CHICO} ${panel === "cita" ? "bg-white text-black" : "bg-white/[0.07] text-white hover:bg-white/[0.13]"}`}>
+            <CalendarPlus className="h-4 w-4" aria-hidden="true" /> <span className="hidden sm:inline">Agendar</span>
           </button>
           <button onClick={() => alternar("ficha")} aria-pressed={panel === "ficha"} title="Ficha del cliente"
             className={`${CHICO} ${panel === "ficha" ? "bg-white text-black" : "bg-white/[0.07] text-white hover:bg-white/[0.13]"}`}>
@@ -550,7 +559,7 @@ const MensajesPage = () => {
     <div className="flex h-[100svh] flex-col bg-[#050505]">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/[0.07] px-4 py-3 md:px-6">
         <a href="/taller/" className="mr-1 text-xl font-bold text-white transition-opacity hover:opacity-80 sm:text-2xl">QUICK<span className="text-primary">FIX</span></a>
-        <PanelNav actual="mensajes" />
+        <PanelNav actual="mensajes" rol="admin" />
         <button role="switch" aria-checked={!!auto} onClick={cambiarAuto} disabled={auto === null}
           title={auto ? "La IA responde sola. Toca para apagar." : "La IA solo sugiere. Toca para que responda sola."}
           className={`${CHICO} ml-auto disabled:opacity-40 ${auto ? "bg-primary/[0.16] text-primary hover:bg-primary/[0.24]" : "bg-white/[0.07] text-white/75 hover:bg-white/[0.13] hover:text-white"}`}>

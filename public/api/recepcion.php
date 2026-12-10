@@ -34,6 +34,7 @@ const COLUMNAS_CHAT = [
 const CONTACTO = ['nombre', 'dni', 'correo', 'distrito', 'como', 'tipo', 'marca', 'modelo', 'falla'];
 // Lo que la IA puede anotar sola en la ficha si el cliente lo dijo (nunca DNI ni correo, y nunca pisa lo que escribiste tú).
 const CONTACTO_IA = ['nombre', 'distrito', 'tipo', 'marca', 'modelo', 'falla'];
+const TIPOS_CITA = ['recepcion', 'entrega', 'recojo', 'otro'];
 const PAUSA_HUMANO = 12 * 3600; // si respondes tú, la IA se calla en ese chat por 12 h
 const IA_POR_HORA = 10;         // freno: más respuestas automáticas por hora en un chat = algo raro, te avisa
 
@@ -111,6 +112,9 @@ function db(): PDO
         if (!in_array($col, $hay, true)) $pdo->exec("ALTER TABLE chats ADD COLUMN $col $tipo");
     }
     $pdo->exec('CREATE INDEX IF NOT EXISTS chats_bsuid ON chats (bsuid)');
+    // Agenda: citas con hora (inicio en hora de Lima, 'AAAA-MM-DD HH:MM'). Puede venir de un chat (wa) o de un caso (orden_id).
+    $pdo->exec('CREATE TABLE IF NOT EXISTS citas (id INTEGER PRIMARY KEY AUTOINCREMENT, inicio TEXT NOT NULL, tipo TEXT NOT NULL, titulo TEXT NOT NULL, wa TEXT, orden_id INTEGER, nota TEXT, creado TEXT NOT NULL)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS citas_inicio ON citas (inicio)');
     // Ajustes del taller que se cambian desde la web (por ahora: respuestas automáticas).
     $pdo->exec('CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)');
     // Clave del enlace público de seguimiento (24 hex, imposible de adivinar); la reciben también los casos antiguos.
@@ -1205,6 +1209,49 @@ try {
             exigir('admin');
             responder(db()->query('SELECT COALESCE(SUM(sin_leer > 0), 0) AS sin_leer, COALESCE(SUM(atencion IS NOT NULL), 0) AS revisar FROM chats')->fetch());
 
+        case 'GET citas':
+            // Agenda de un rango de días: las citas y los equipos que dijeron que llegan ese día (aún por recibir).
+            exigir('admin', 'mostrador');
+            $desde = (string) ($_GET['desde'] ?? '');
+            $hasta = (string) ($_GET['hasta'] ?? '');
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $desde) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $hasta) || $hasta < $desde) fallo('Rango de fechas inválido.');
+            $c = db()->prepare('SELECT id, inicio, tipo, titulo, wa, orden_id, nota FROM citas WHERE inicio >= ? AND inicio < ? ORDER BY inicio');
+            $c->execute([$desde, date('Y-m-d', strtotime($hasta) + 86400)]);
+            $l = db()->prepare("SELECT id, nombre, tipo, marca, modelo, llega, modo FROM ordenes WHERE estado = 'registrado' AND llega BETWEEN ? AND ? ORDER BY llega, id");
+            $l->execute([$desde, $hasta]);
+            $llegan = array_map(function ($o) { return ['id' => (int) $o['id'], 'numero' => numero((int) $o['id']), 'nombre' => $o['nombre'], 'equipo' => trim("{$o['marca']} {$o['modelo']}") ?: $o['tipo'], 'dia' => $o['llega'], 'modo' => $o['modo']]; }, $l->fetchAll());
+            responder(['citas' => $c->fetchAll(), 'llegan' => $llegan]);
+
+        case 'POST cita':
+            // Crea o cambia una cita (con id la cambia).
+            exigir('admin');
+            $d = cuerpo();
+            $inicio = (string) ($d['inicio'] ?? '');
+            $titulo = trim((string) ($d['titulo'] ?? ''));
+            $nota = trim((string) ($d['nota'] ?? ''));
+            if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $inicio) || !strtotime($inicio)) fallo('Elige la fecha y la hora.');
+            if (!in_array($d['tipo'] ?? '', TIPOS_CITA, true)) fallo('Tipo de cita inválido.');
+            if ($titulo === '' || mb_strlen($titulo) > 100) fallo('Escribe para quién es la cita (hasta 100 caracteres).');
+            if (mb_strlen($nota) > 300) fallo('La nota es muy larga (hasta 300 caracteres).');
+            $wa = isset($d['wa']) && $d['wa'] !== '' ? claveChat($d['wa']) : null;
+            $orden = (int) ($d['orden_id'] ?? 0) ?: null;
+            $id = (int) ($d['id'] ?? 0);
+            if ($id) {
+                $q = db()->prepare('UPDATE citas SET inicio = ?, tipo = ?, titulo = ?, wa = ?, orden_id = ?, nota = ? WHERE id = ?');
+                $q->execute([$inicio, $d['tipo'], $titulo, $wa, $orden, $nota ?: null, $id]);
+                if ($q->rowCount() !== 1) fallo('No existe esa cita.', 404);
+            } else {
+                db()->prepare('INSERT INTO citas (inicio, tipo, titulo, wa, orden_id, nota, creado) VALUES (?, ?, ?, ?, ?, ?, ?)')->execute([$inicio, $d['tipo'], $titulo, $wa, $orden, $nota ?: null, date('c')]);
+                $id = (int) db()->lastInsertId();
+                if ($wa) db()->prepare("UPDATE chats SET etapa = 'agendado' WHERE wa = ? AND etapa IN ('nuevo', 'cotizado')")->execute([$wa]);
+            }
+            responder(['ok' => true, 'id' => $id]);
+
+        case 'POST borrar_cita':
+            exigir('admin');
+            db()->prepare('DELETE FROM citas WHERE id = ?')->execute([(int) (cuerpo()['id'] ?? 0)]);
+            responder(['ok' => true]);
+
         case 'POST borrar_chat':
             // Derecho de supresión (Ley 29733): borra la conversación y la ficha de la bandeja. En WhatsApp sigue existiendo.
             exigir('admin');
@@ -1213,6 +1260,7 @@ try {
             $pdo->beginTransaction();
             $pdo->prepare('DELETE FROM mensajes WHERE wa = ?')->execute([$wa]);
             $pdo->prepare('DELETE FROM chats WHERE wa = ?')->execute([$wa]);
+            $pdo->prepare('UPDATE citas SET wa = NULL WHERE wa = ?')->execute([$wa]);
             $pdo->commit();
             responder(['ok' => true]);
 
