@@ -1,6 +1,6 @@
 // Cotizador de la bandeja de WhatsApp: arma el mensaje para el cliente con precios, descuento y total.
 // El costo de los repuestos se queda en el navegador: no se guarda, no va al servidor ni a la IA ni al cliente.
-import { maintenance, warranty } from "@/data/catalog";
+import { diagnosis, maintenance, warranty } from "@/data/catalog";
 
 export type Item = { id: number; concepto: string; tipo: "servicio" | "repuesto"; costo: number; precio: number };
 
@@ -15,13 +15,24 @@ export const MARGEN_MINIMO = 0.15;
 export const redondear = (n: number) => (n <= 0 ? 0 : Math.ceil((Math.round(n) + 1) / 10) * 10 - 1);
 export const precioRepuesto = (costo: number, margen = MARGEN_REPUESTO) => redondear(costo * (1 + margen));
 
-/** Servicios de mantenimiento del catálogo (con sus adicionales) para sumar con un clic. */
-export const SERVICIOS = maintenance.flatMap((c) =>
-  c.services.flatMap((s) => [
-    { concepto: `Mantenimiento ${s.name}`, precio: s.price },
-    ...(s.extras ?? []).map((e) => ({ concepto: `${e.name} (${s.name})`, precio: e.price })),
-  ]),
-);
+export type Opcion = { concepto: string; nombre: string; precio: number };
+export type ServicioCatalogo = Opcion & { detalle: string; extras: Opcion[] };
+
+/** Servicios del catálogo por categoría (mantenimiento y diagnóstico), con sus adicionales, para sumar con un clic. */
+export const CATALOGO: { categoria: string; servicios: ServicioCatalogo[] }[] = [
+  ...maintenance.map((c) => ({
+    categoria: c.name,
+    servicios: c.services.map((s) => ({
+      // "Incluye …" va en el mensaje para que el cliente vea qué paga (ej. PS5 con metal líquido).
+      concepto: `Mantenimiento ${s.name}${s.detail.startsWith("Incluye") ? ` (${s.detail.toLowerCase()})` : ""}`,
+      nombre: s.name,
+      detalle: s.detail,
+      precio: s.price,
+      extras: (s.extras ?? []).map((e) => ({ concepto: `${e.name} (${s.name})`, nombre: e.name, precio: e.price })),
+    })),
+  })),
+  { categoria: "Diagnóstico", servicios: diagnosis.map((d) => ({ concepto: d.name, nombre: d.name, detalle: d.detail, precio: d.price, extras: [] })) },
+];
 
 /** Combo: si hay un repuesto o reparación y además servicios, sugiere descuento en los servicios. */
 export function descuentoSugerido(items: Item[]): number {

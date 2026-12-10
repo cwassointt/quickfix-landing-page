@@ -86,9 +86,10 @@ export const maintenance: Category[] = [
       {
         id: "ps5",
         name: "PlayStation 5",
-        detail: "",
-        price: 140,
-        extras: [pads(100), { id: "metal", name: "Metal líquido", price: 80 }],
+        // El metal líquido va siempre con el mantenimiento de PS5 (viene de fábrica y se renueva en cada apertura).
+        detail: "Incluye metal líquido",
+        price: 220,
+        extras: [pads(100)],
       },
     ],
   },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SERVICIOS, cotizar, descuentoSugerido, mensajeCotizacion, precioRepuesto, redondear, type Item } from "@/lib/cotizacion";
+import { CATALOGO, cotizar, descuentoSugerido, mensajeCotizacion, precioRepuesto, redondear, type Item } from "@/lib/cotizacion";
 
 const ventilador: Item = { id: 1, concepto: "Cambio de ventilador", tipo: "repuesto", costo: 160, precio: precioRepuesto(160) };
 const mant: Item = { id: 2, concepto: "Mantenimiento PlayStation 5", tipo: "servicio", costo: 0, precio: 140 };
@@ -30,7 +30,10 @@ describe("cotizador", () => {
     expect(m).toContain("*Total: S/ 345*");
     expect(m).not.toMatch(/160|185|costo|ganancia/i);
   });
-  it("trae los servicios del catálogo", () => {
-    expect(SERVICIOS).toContainEqual({ concepto: "Mantenimiento PlayStation 5", precio: 140 });
+  it("trae los servicios del catálogo, con la PS5 siempre con metal líquido", () => {
+    const ps5 = CATALOGO.flatMap((c) => c.servicios).find((s) => s.nombre === "PlayStation 5");
+    expect(ps5).toMatchObject({ concepto: "Mantenimiento PlayStation 5 (incluye metal líquido)", precio: 220 });
+    expect(ps5!.extras.map((e) => e.nombre)).not.toContain("Metal líquido");
+    expect(CATALOGO.map((c) => c.categoria)).toContain("Diagnóstico");
   });
 });
