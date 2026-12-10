@@ -6,7 +6,7 @@ import { PanelNav } from "@/components/PanelNav";
 import { CitaForm } from "@/components/CitaForm";
 import { mensajeCita } from "@/lib/agenda";
 import { CAMPOS_FICHA, COLOR_ESTADO, ESTADOS, OPCIONES, PREFILL, api, estadoDe, telefonoChat, type Ficha, type Rol } from "@/lib/recepcion";
-import { MARGEN_REPUESTO, SERVICIOS, cotizar, descuentoSugerido, mensajeCotizacion, precioRepuesto, type Item } from "@/lib/cotizacion";
+import { CATALOGO, MARGEN_REPUESTO, cotizar, descuentoSugerido, mensajeCotizacion, precioRepuesto, type Item } from "@/lib/cotizacion";
 import { CHICO, CHICO_PRINCIPAL, CHICO_SUAVE, ICONO, PRESS } from "@/lib/ui";
 
 // Bandeja de WhatsApp (solo admin): los mensajes llegan por el webhook de Meta. La IA puede responder sola
@@ -17,6 +17,25 @@ type Caso = { id: number; numero: string; estado: string; equipo: string; avance
 type Detalle = { chat: Chat & Partial<Record<keyof Ficha, string | null>> & { borrador: string | null }; mensajes: Mensaje[]; casos: Caso[]; plantilla: boolean };
 type ResultadoIA = { resultado: "enviado" | "atencion" | "omitido"; motivo?: string; atencion?: string; respuesta?: string };
 type Panel = "ficha" | "cotizar" | "cita" | null;
+
+/**
+ * Trae lo nuevo sin recargar: cada `ms` con la pestaña a la vista, cada minuto en segundo plano (para el contador del título)
+ * y al instante cuando vuelves a la pestaña.
+ * shortcut: consulta periódica en vez de conexión abierta (WebSocket); basta para una persona en el panel.
+ */
+function useSondeo(cargar: () => void, ms: number, activo = true) {
+  useEffect(() => {
+    if (!activo) return;
+    cargar();
+    let ultimo = Date.now();
+    const tic = () => { if (!document.hidden || Date.now() - ultimo >= 60_000) { ultimo = Date.now(); cargar(); } };
+    const volver = () => { if (!document.hidden) { ultimo = Date.now(); cargar(); } };
+    const t = setInterval(tic, ms);
+    document.addEventListener("visibilitychange", volver);
+    window.addEventListener("focus", volver);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", volver); window.removeEventListener("focus", volver); };
+  }, [cargar, ms, activo]);
+}
 
 const ETAPAS: Record<string, { nombre: string; color: string }> = {
   nuevo: { nombre: "Nuevo", color: "#60a5fa" },
@@ -171,13 +190,26 @@ function FichaCliente({ d, onGuardada, onBorrado }: { d: Detalle; onGuardada: ()
 }
 
 /** Cotización ordenada para el cliente: servicios del catálogo, repuestos con tu ganancia y descuento sugerido. */
+/** Minúsculas y sin tildes, para que "grafica" encuentre "gráfica". */
+const normal = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+/** Categoría que corresponde al equipo del chat, para abrir el cotizador en la pestaña correcta. */
+function categoriaDe(equipo: string): string {
+  if (/ps[45]|playstation|consola/i.test(equipo)) return "Consolas";
+  if (/mac/i.test(equipo)) return "MacBook";
+  if (/tarjeta gr[aá]fica/i.test(equipo)) return "Tarjetas gráficas";
+  if (/\bpc\b|torre|escritorio/i.test(equipo)) return "PC de escritorio";
+  return "Laptops";
+}
+
 function Cotizador({ equipo, onUsar }: { equipo: string; onUsar: (mensaje: string) => void }) {
   const [items, setItems] = useState<Item[]>([]);
   const [desc, setDesc] = useState<number | null>(null); // null = usa el sugerido
   const [nota, setNota] = useState("");
   const [eq, setEq] = useState(equipo);
   const [rep, setRep] = useState({ concepto: "", costo: "", margen: String(Math.round(MARGEN_REPUESTO * 100)) });
-  const [servicio, setServicio] = useState("");
+  const [cat, setCat] = useState(() => CATALOGO.find((c) => c.categoria === categoriaDe(equipo))?.categoria ?? CATALOGO[0].categoria);
+  const [buscar, setBuscar] = useState("");
   const sig = useRef(1);
 
   const sugerido = descuentoSugerido(items);
@@ -186,11 +218,16 @@ function Cotizador({ equipo, onUsar }: { equipo: string; onUsar: (mensaje: strin
   const costo = Number(rep.costo);
   const precioRep = costo > 0 ? precioRepuesto(costo, Number(rep.margen) / 100) : 0;
 
-  const agregarServicio = (i: number) => {
-    const s = SERVICIOS[i];
-    if (s) setItems([...items, { id: sig.current++, concepto: s.concepto, tipo: "servicio", costo: 0, precio: s.precio }]);
-    setServicio("");
+  // Tocar un servicio lo suma; tocarlo otra vez lo quita (y con él sus adicionales).
+  const elegido = (concepto: string) => items.some((i) => i.concepto === concepto);
+  const alternarServicio = (o: { concepto: string; precio: number }, extras: { concepto: string }[] = []) => {
+    if (elegido(o.concepto)) setItems(items.filter((i) => i.concepto !== o.concepto && !extras.some((e) => e.concepto === i.concepto)));
+    else setItems([...items, { id: sig.current++, concepto: o.concepto, tipo: "servicio", costo: 0, precio: o.precio }]);
   };
+  const q = normal(buscar).replace(/\bps\s?([45])\b/g, "playstation $1");
+  const visibles = q
+    ? CATALOGO.flatMap((c) => c.servicios.filter((s) => normal(`${c.categoria} ${s.nombre} ${s.detalle}`).includes(q)))
+    : CATALOGO.find((c) => c.categoria === cat)?.servicios ?? [];
   const agregarRepuesto = () => {
     if (!rep.concepto.trim() || !(costo > 0)) return;
     setItems([...items, { id: sig.current++, concepto: rep.concepto.trim(), tipo: "repuesto", costo, precio: precioRep }]);
@@ -206,11 +243,55 @@ function Cotizador({ equipo, onUsar }: { equipo: string; onUsar: (mensaje: strin
       </label>
 
       <section className="space-y-2">
-        <h3 className="text-sm font-medium text-white">Servicio del catálogo</h3>
-        <select value={servicio} onChange={(e) => agregarServicio(Number(e.target.value))} aria-label="Agregar servicio del catálogo" className={`${INPUT} mt-0 cursor-pointer [&>option]:bg-[#151515]`}>
-          <option value="">Agregar servicio…</option>
-          {SERVICIOS.map((s, i) => <option key={i} value={i}>{s.concepto} · S/ {s.precio}</option>)}
-        </select>
+        <h3 className="text-sm font-medium text-white">Servicios del catálogo</h3>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" aria-hidden="true" />
+          <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar: ps5, gamer, gráfica…" aria-label="Buscar servicio" className={`${INPUT} mt-0 pl-9`} />
+        </div>
+        {!q && (
+          <div role="tablist" aria-label="Categoría" className="flex flex-wrap gap-1.5">
+            {CATALOGO.map((c) => (
+              <button key={c.categoria} role="tab" aria-selected={cat === c.categoria} onClick={() => setCat(c.categoria)}
+                className={`${PRESS} rounded-full px-3 py-1.5 text-sm ${cat === c.categoria ? "bg-white font-medium text-black" : "bg-white/[0.06] text-white/75 hover:bg-white/[0.12] hover:text-white"}`}>
+                {c.categoria}
+              </button>
+            ))}
+          </div>
+        )}
+        <ul className="space-y-1.5">
+          {visibles.map((s) => {
+            const on = elegido(s.concepto);
+            return (
+              <li key={s.concepto + s.detalle} className={`rounded-xl ring-1 transition-colors ${on ? "bg-primary/[0.08] ring-primary/50" : "bg-white/[0.04] ring-white/[0.06] hover:bg-white/[0.07]"}`}>
+                <button onClick={() => alternarServicio(s, s.extras)} aria-pressed={on}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-md ring-1 transition-colors ${on ? "bg-primary text-black ring-primary" : "ring-white/25"}`}>
+                    {on && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm text-white">{s.nombre}</span>
+                    {s.detalle && <span className="block text-xs text-white/50">{s.detalle}</span>}
+                  </span>
+                  <span className="shrink-0 text-sm font-medium text-white">S/ {s.precio}</span>
+                </button>
+                {on && s.extras.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 px-3 pb-2.5 pl-11">
+                    {s.extras.map((e) => {
+                      const x = elegido(e.concepto);
+                      return (
+                        <button key={e.concepto} onClick={() => alternarServicio(e)} aria-pressed={x}
+                          className={`${PRESS} inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs ${x ? "bg-white font-medium text-black" : "bg-white/[0.07] text-white/80 hover:bg-white/[0.14] hover:text-white"}`}>
+                          {x ? <Check className="h-3 w-3" aria-hidden="true" /> : <Plus className="h-3 w-3" aria-hidden="true" />} {e.nombre} · S/ {e.precio}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          {!visibles.length && <li className="px-1 py-2 text-sm text-white/45">No hay servicios con ese nombre. Agrégalo abajo como reparación.</li>}
+        </ul>
       </section>
 
       <section className="space-y-2 rounded-2xl bg-white/[0.04] p-3 ring-1 ring-white/[0.06]">
@@ -290,11 +371,7 @@ function Conversacion({ wa, auto, onVolver, onCambio }: { wa: string; auto: bool
     try { setD(await api<Detalle>("chat", undefined, `&wa=${encodeURIComponent(wa)}`)); }
     catch (e) { setError((e as Error).message); }
   }, [wa]);
-  useEffect(() => {
-    cargar();
-    const t = setInterval(() => { if (!document.hidden) cargar(); }, 10_000);
-    return () => clearInterval(t);
-  }, [cargar]);
+  useSondeo(cargar, 4_000);
 
   // El aviso y el borrador que dejó la IA (cuando algo necesita tu criterio) aparecen listos para revisar.
   useEffect(() => {
@@ -498,12 +575,7 @@ const MensajesPage = () => {
     api<{ rol: Rol | null }>("sesion").then((r) => setRol(r.rol)).catch(() => setRol(null));
     setAbierto(new URLSearchParams(window.location.search).get("wa"));
   }, []);
-  useEffect(() => {
-    if (rol !== "admin") return;
-    cargar();
-    const t = setInterval(() => { if (!document.hidden) cargar(); }, 15_000);
-    return () => clearInterval(t);
-  }, [rol, cargar]);
+  useSondeo(cargar, 5_000, rol === "admin");
   const sinLeer = chats?.reduce((s, c) => s + (c.sin_leer ? 1 : 0), 0) ?? 0;
   useEffect(() => { document.title = `${sinLeer ? `(${sinLeer}) ` : ""}Mensajes | QuickFix`; }, [sinLeer]);
 

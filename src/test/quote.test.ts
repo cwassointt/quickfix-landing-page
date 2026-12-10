@@ -22,7 +22,7 @@ describe("buildQuote", () => {
   it("formateo de S/ 50 como extra en laptops y PC", () => {
     expect(buildQuote({ serviceId: "laptop-oficina", extraIds: ["formateo"], gpuId: null }).total).toBe(70 + 50);
     expect(buildQuote({ serviceId: "pc-gamer", extraIds: ["formateo"], gpuId: null }).total).toBe(120 + 50);
-    expect(buildQuote({ serviceId: "ps5", extraIds: ["formateo"], gpuId: null }).total).toBe(140);
+    expect(buildQuote({ serviceId: "ps5", extraIds: ["formateo"], gpuId: null }).total).toBe(220);
   });
 
   it("ignora la GPU si la PC no es gamer", () => {
@@ -50,11 +50,11 @@ describe("buildQuote", () => {
       { title: "vacío", serviceId: null, extraIds: [], gpuId: null },
     ]);
     expect(cart.groups).toHaveLength(2);
-    expect(cart.total).toBe(120 + 79 + 140);
+    expect(cart.total).toBe(120 + 79 + 220);
     const text = decodeURIComponent(whatsappUrl(cart));
     expect(text).toContain("*ASUS ROG Strix G16 G614JV*");
     expect(text).toContain("*PlayStation 5*");
-    expect(text).toContain("Total referencial: S/ 339.00");
+    expect(text).toContain("Total referencial: S/ 419.00");
   });
 
   it("suma visita a domicilio y movilidad una sola vez por pedido", () => {
@@ -62,9 +62,9 @@ describe("buildQuote", () => {
       { title: "PS5", serviceId: "ps5", extraIds: [], gpuId: null },
       { title: "PS4", serviceId: "ps4", extraIds: [], gpuId: null },
     ];
-    expect(buildCart(items, { mode: "domicilio", district: "Surco" }).total).toBe(140 + 110 + 50 + 35);
-    expect(buildCart(items, { mode: "domicilio", district: "San Miguel" }).total).toBe(140 + 110 + 50 + 15);
-    expect(buildCart(items, null).total).toBe(140 + 110);
+    expect(buildCart(items, { mode: "domicilio", district: "Surco" }).total).toBe(220 + 110 + 50 + 35);
+    expect(buildCart(items, { mode: "domicilio", district: "San Miguel" }).total).toBe(220 + 110 + 50 + 15);
+    expect(buildCart(items, null).total).toBe(220 + 110);
     expect(buildCart([], { mode: "domicilio", district: "Surco" }).total).toBe(0);
   });
 

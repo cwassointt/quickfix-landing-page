@@ -311,6 +311,27 @@ function sugerirRespuesta(array $hilo, string $clave, string $contexto = ''): ar
     return ['respuesta' => mb_substr($respuesta, 0, 4000), 'atencion' => mb_substr(trim((string) ($datos['atencion'] ?? '')), 0, 300), 'datos' => $ficha];
 }
 
+/**
+ * Pasa los datos de un caso del taller a la ficha del chat con ese celular (el taller guarda el número con o sin 51, con espacios).
+ * Solo llena lo vacío; con $nombre también cambia el nombre de perfil de WhatsApp por el que puso en el registro.
+ */
+function fichaDesdeOrden(array $o, bool $nombre): void
+{
+    $cel = substr(preg_replace('/\D/', '', (string) ($o['whatsapp'] ?? '')), -9);
+    if (strlen($cel) !== 9) return;
+    $sets = [];
+    $vals = [];
+    foreach (CONTACTO as $k) {
+        $v = trim((string) ($o[$k] ?? ''));
+        if ($v === '') continue;
+        $sets[] = $k === 'nombre' && $nombre ? "$k = ?" : "$k = COALESCE(NULLIF($k, ''), ?)";
+        $vals[] = $v;
+    }
+    if (!$sets) return;
+    $vals[] = $cel;
+    db()->prepare('UPDATE chats SET ' . implode(', ', $sets) . " WHERE instr(wa, '.') = 0 AND substr(wa, -9) = ?")->execute($vals);
+}
+
 /** JSON que devuelve la IA, aunque venga envuelto en ```json o con texto alrededor. */
 function jsonDeIA(string $texto): ?array
 {
@@ -698,6 +719,7 @@ try {
             $id = (int) db()->lastInsertId();
             anotar('crear');
             historial($id, 'registrado', $origen === 'taller' ? 'taller' : 'cliente');
+            fichaDesdeOrden($fila, true);
             db()->exec("UPDATE ordenes SET seguir = lower(hex(randomblob(12))) WHERE seguir IS NULL");
             if (!empty($d['foto']) && is_string($d['foto']) && guardarFoto($id, $d['foto'])) {
                 db()->prepare('UPDATE ordenes SET foto = 1 WHERE id = ?')->execute([$id]);
@@ -1094,13 +1116,23 @@ try {
             unset($chat['trabajando']);
             $m = db()->prepare('SELECT * FROM (SELECT id, de, texto, fecha, estado FROM mensajes WHERE wa = ? ORDER BY id DESC LIMIT 200) ORDER BY id');
             $m->execute([$wa]);
-            db()->prepare('UPDATE chats SET sin_leer = 0 WHERE wa = ?')->execute([$wa]);
+            // La bandeja consulta cada pocos segundos: solo escribe si hay algo que marcar como leído.
+            if ($chat['sin_leer']) db()->prepare('UPDATE chats SET sin_leer = 0 WHERE wa = ?')->execute([$wa]);
             // Si ya dejó equipos, sus casos (el taller guarda el celular con o sin 51, con espacios).
             $casos = [];
             if (strpos($wa, '.') === false && strlen($wa) >= 9) {
-                $c = db()->prepare("SELECT id, estado, tipo, marca, modelo, avance FROM ordenes WHERE substr(replace(replace(replace(whatsapp, ' ', ''), '-', ''), '+', ''), -9) = ? ORDER BY id DESC LIMIT 10");
+                $c = db()->prepare("SELECT id, estado, tipo, marca, modelo, avance, nombre, dni, correo, distrito, como, falla, whatsapp FROM ordenes WHERE substr(replace(replace(replace(whatsapp, ' ', ''), '-', ''), '+', ''), -9) = ? ORDER BY id DESC LIMIT 10");
                 $c->execute([substr($wa, -9)]);
-                $casos = array_map(function ($o) { return ['id' => (int) $o['id'], 'numero' => numero((int) $o['id']), 'estado' => $o['estado'], 'equipo' => trim("{$o['marca']} {$o['modelo']}") ?: $o['tipo'], 'avance' => $o['avance']]; }, $c->fetchAll());
+                $filas = $c->fetchAll();
+                // Chats que empezaron antes del registro: completa la ficha vacía con el caso más reciente.
+                if ($filas && array_filter(CONTACTO, fn($k) => (string) ($chat[$k] ?? '') === '' && trim((string) ($filas[0][$k] ?? '')) !== '')) {
+                    // Ficha nunca tocada (solo tiene el nombre de perfil de WhatsApp): el nombre del registro es el real.
+                    $virgen = !array_filter(array_diff(CONTACTO, ['nombre']), fn($k) => (string) ($chat[$k] ?? '') !== '');
+                    fichaDesdeOrden($filas[0], $virgen);
+                    $q->execute([$wa]);
+                    $chat = array_diff_key($q->fetch(), ['trabajando' => 0]);
+                }
+                $casos = array_map(function ($o) { return ['id' => (int) $o['id'], 'numero' => numero((int) $o['id']), 'estado' => $o['estado'], 'equipo' => trim("{$o['marca']} {$o['modelo']}") ?: $o['tipo'], 'avance' => $o['avance']]; }, $filas);
             }
             responder(['chat' => $chat, 'mensajes' => $m->fetchAll(), 'casos' => $casos, 'plantilla' => trim((string) ($CFG['wa_plantilla'] ?? '')) !== '']);
 
