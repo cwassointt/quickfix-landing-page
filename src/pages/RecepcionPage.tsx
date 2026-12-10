@@ -3,7 +3,7 @@ import { AlertCircle, ArrowLeft, Camera, Check, ImageUp, Loader2, ScanLine, Sear
 import Navbar from "@/components/Navbar";
 import AsistenteFalla, { type Resultado } from "@/components/AsistenteFalla";
 import { laptopLabel, searchLaptops, type Laptop } from "@/lib/laptopSearch";
-import { FICHAS, OPCIONES, api, avisoCliente, diaLima, reducirFoto, sugerirCorreo, sugerirDistrito, validar, type Campo as CampoId, type Registro } from "@/lib/recepcion";
+import { FICHAS, OPCIONES, api, avisoCliente, diaLima, reducirFoto, sugerirCorreo, sugerirDistrito, tomarPrefill, validar, type Campo as CampoId, type Registro } from "@/lib/recepcion";
 
 const PRESS = "transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]";
 const INPUT = "mt-2 h-12 w-full rounded-xl bg-white/[0.06] px-4 text-base text-white placeholder:text-white/35 focus:outline-none focus:ring-2 focus:ring-primary";
@@ -238,6 +238,8 @@ const Bloque = ({ n, title, sub, children }: { n: string; title: string; sub?: s
 /** Registro de un equipo que se deja en el taller. Lo llena el cliente (QR del mostrador o link por WhatsApp) o el taller. */
 const RecepcionPage = () => {
   const [r, setR] = useState<Registro>(VACIO);
+  // Desde la bandeja de WhatsApp: el registro llega con la ficha del cliente ya llenada.
+  useEffect(() => { const p = tomarPrefill(); if (Object.keys(p).length) setR((x) => ({ ...x, ...p })); }, []);
   const [estado, setEstado] = useState<"form" | "enviando" | "listo">("form");
   const [error, setError] = useState("");
   const [numero, setNumero] = useState("");

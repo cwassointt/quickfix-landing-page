@@ -197,3 +197,20 @@ describe("recordatorio y pagos", () => {
     expect(saldo(null, 0)).toBe(0);
   });
 });
+
+describe("bandeja de WhatsApp", () => {
+  it("pasa la ficha al registro una sola vez y sin campos extraños", async () => {
+    const { PREFILL, tomarPrefill } = await import("@/lib/recepcion");
+    localStorage.setItem(PREFILL, JSON.stringify({ nombre: "Ana", whatsapp: "51987654321", pin: "1234", marca: 5, modelo: "" }));
+    expect(tomarPrefill()).toEqual({ nombre: "Ana", whatsapp: "51987654321" });
+    expect(tomarPrefill()).toEqual({});
+    localStorage.setItem(PREFILL, "{roto");
+    expect(tomarPrefill()).toEqual({});
+  });
+  it("muestra el teléfono o, sin número, que es un usuario de WhatsApp", async () => {
+    const { telefonoChat } = await import("@/lib/recepcion");
+    expect(telefonoChat("51987654321")).toBe("+51 987 654 321");
+    expect(telefonoChat("15551234567")).toBe("+15551234567");
+    expect(telefonoChat("PE.13491208655302741918")).toBe("Usuario de WhatsApp");
+  });
+});
