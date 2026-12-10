@@ -285,17 +285,33 @@ function sugerirRespuesta(array $hilo, string $clave, string $contexto = ''): ar
     foreach ($hilo as $m) $mensajes[] = ['role' => $m['de'] === 'cliente' ? 'user' : 'assistant', 'content' => $m['texto']];
     $json = postJson($CFG['deepseek_url'] ?? 'https://api.deepseek.com/chat/completions', ['Authorization: Bearer ' . $clave], [
         'model' => 'deepseek-v4-pro', 'thinking' => ['type' => 'disabled'], 'response_format' => ['type' => 'json_object'],
-        'temperature' => 0.5, 'max_tokens' => 900, 'messages' => $mensajes,
-    ], 60);
-    $datos = json_decode(trim((string) ($json['choices'][0]['message']['content'] ?? '')), true);
+        'temperature' => 0.5, 'max_tokens' => 1500, 'messages' => $mensajes,
+    ], 90);
+    $choice = $json['choices'][0] ?? [];
+    $texto = trim((string) ($choice['message']['content'] ?? ''));
+    $datos = jsonDeIA($texto);
     $respuesta = is_array($datos) ? trim((string) ($datos['respuesta'] ?? '')) : '';
-    if ($respuesta === '') throw new RuntimeException('sugerir');
+    if ($respuesta === '') {
+        error_log('recepcion sugerir: fin=' . ($choice['finish_reason'] ?? '?') . ' ' . mb_substr($texto, 0, 200));
+        // Respondió en texto suelto: sirve como borrador, pero nunca se envía solo.
+        if ($texto === '' || $texto[0] === '{') throw new RuntimeException('sugerir');
+        $datos = ['respuesta' => $texto, 'atencion' => 'La IA respondió fuera de formato: revísalo antes de enviar.'];
+        $respuesta = $texto;
+    }
     $ficha = [];
     foreach (CONTACTO_IA as $k) {
         $v = trim((string) ($datos['datos'][$k] ?? ''));
         if ($v !== '') $ficha[$k] = mb_substr($v, 0, CAMPOS[$k][1]);
     }
     return ['respuesta' => mb_substr($respuesta, 0, 4000), 'atencion' => mb_substr(trim((string) ($datos['atencion'] ?? '')), 0, 300), 'datos' => $ficha];
+}
+
+/** JSON que devuelve la IA, aunque venga envuelto en ```json o con texto alrededor. */
+function jsonDeIA(string $texto): ?array
+{
+    $datos = json_decode(preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $texto), true);
+    if (!is_array($datos) && preg_match('/\{.*\}/s', $texto, $m)) $datos = json_decode($m[0], true);
+    return is_array($datos) ? $datos : null;
 }
 
 /** Anota en la ficha lo que el cliente contó, solo en los campos vacíos: lo que escribiste tú no se pisa. */
