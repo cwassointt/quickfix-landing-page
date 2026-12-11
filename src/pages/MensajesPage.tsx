@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  AlertTriangle, ArrowLeft, Bot, Calculator, CalendarPlus, Check, CheckCheck, ClipboardPlus, ExternalLink, Loader2, LogOut, MessageCircle, Plus, Search, Send, Sparkles, Trash2, UserRound, X,
+  AlertTriangle, ArrowLeft, Bot, Calculator, CalendarPlus, Check, CheckCheck, ClipboardPlus, ExternalLink, Loader2, LogOut, MessageCircle, MessageSquareHeart, Plus, Search, Send, Sparkles, Trash2, UserRound, X,
 } from "lucide-react";
 import { PanelNav } from "@/components/PanelNav";
 import { CitaForm } from "@/components/CitaForm";
@@ -598,9 +598,11 @@ const MensajesPage = () => {
   const [buscar, setBuscar] = useState("");
   const [error, setError] = useState("");
   const [lote, setLote] = useState<{ hechos: number; total: number; enviados: number; revisar: number } | null>(null);
+  const [saludo, setSaludo] = useState<string | null>(null); // texto en edición; null: panel cerrado
+  const [saludoGuardado, setSaludoGuardado] = useState("");
 
   const cargar = useCallback(async () => {
-    try { const r = await api<{ chats: Chat[]; auto: boolean }>("chats"); setChats(r.chats); setAuto(r.auto); setError(""); }
+    try { const r = await api<{ chats: Chat[]; auto: boolean; saludo: string }>("chats"); setChats(r.chats); setAuto(r.auto); setSaludoGuardado(r.saludo); setError(""); }
     catch (e) { if ((e as { status?: number }).status === 401) setRol(null); else setError((e as Error).message); }
   }, []);
   useEffect(() => {
@@ -621,6 +623,9 @@ const MensajesPage = () => {
     if (on && !window.confirm("La IA va a responder sola a los clientes. Si algo necesita tu criterio (descuentos, horarios, reclamos, fotos), no envía: te deja un aviso y el borrador. ¿Encender?")) return;
     setAuto(on);
     try { await api("auto_chats", { auto: on }); } catch (e) { setAuto(!on); setError((e as Error).message); }
+  };
+  const guardarSaludo = async () => {
+    try { await api("saludo", { saludo: saludo ?? "" }); setSaludoGuardado((saludo ?? "").trim()); setSaludo(null); } catch (e) { setError((e as Error).message); }
   };
   // Mensajes sin responder dentro de las 24 h: la IA los contesta uno por uno (también los antiguos que quedaron pendientes).
   const porResponder = (chats ?? []).filter((c) => pendiente(c) && abierta(c));
@@ -672,8 +677,27 @@ const MensajesPage = () => {
           </span>
           <Bot className="h-4 w-4" aria-hidden="true" /> <span className="hidden sm:inline">Respuestas automáticas</span><span className="sm:hidden">IA sola</span>
         </button>
+        <button onClick={() => setSaludo(saludo === null ? saludoGuardado : null)} aria-expanded={saludo !== null}
+          title={saludoGuardado ? "Saludo de bienvenida activo. Toca para editarlo." : "Sin saludo de bienvenida. Toca para escribirlo."}
+          className={`${CHICO} ${saludoGuardado ? "bg-white/[0.07] text-white hover:bg-white/[0.13]" : "bg-white/[0.07] text-white/55 hover:bg-white/[0.13] hover:text-white"}`}>
+          <MessageSquareHeart className="h-4 w-4" aria-hidden="true" /> <span className="hidden sm:inline">Saludo</span>
+        </button>
         <button onClick={async () => { await api("salir", {}); setRol(null); }} aria-label="Salir" title="Salir" className={ICONO}><LogOut className="h-5 w-5" /></button>
       </header>
+      {saludo !== null && (
+        <div className="border-b border-white/[0.07] px-4 py-3 md:px-6">
+          <label className="block text-sm text-white/70">
+            Saludo de bienvenida: se envía solo al primer mensaje de cada conversación nueva (o si pasaron 14 días sin hablar), aunque la IA esté apagada. Déjalo vacío para no enviar saludo.
+            <textarea value={saludo} onChange={(e) => setSaludo(e.target.value)} rows={3} maxLength={1000} autoFocus
+              placeholder="Ej.: ¡Hola! Gracias por escribir a QuickFix 👋 Soy Gianluca. Cuéntame qué equipo tienes y en qué te ayudo."
+              className={`${INPUT} block h-auto max-w-3xl py-2`} />
+          </label>
+          <div className="mt-2 flex gap-2">
+            <button onClick={guardarSaludo} className={CHICO_PRINCIPAL}><Check className="h-4 w-4" aria-hidden="true" /> Guardar</button>
+            <button onClick={() => setSaludo(null)} className={CHICO_SUAVE}>Cancelar</button>
+          </div>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1">
         <aside className={`min-h-0 w-full flex-col border-white/[0.07] lg:flex lg:w-[360px] lg:border-r xl:w-[380px] ${abierto ? "hidden" : "flex"}`}>
           <div className="space-y-2 p-3">

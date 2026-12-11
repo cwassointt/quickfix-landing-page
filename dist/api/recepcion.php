@@ -36,6 +36,7 @@ const CONTACTO = ['nombre', 'dni', 'correo', 'distrito', 'como', 'tipo', 'marca'
 const CONTACTO_IA = ['nombre', 'distrito', 'tipo', 'marca', 'modelo', 'falla'];
 const TIPOS_CITA = ['recepcion', 'entrega', 'recojo', 'otro'];
 const PAUSA_HUMANO = 12 * 3600; // si respondes tú, la IA se calla en ese chat por 12 h
+const CONVERSACION_NUEVA = 14 * 86400; // sin hablar tanto tiempo, el siguiente mensaje recibe el saludo de bienvenida
 const IA_POR_HORA = 10;         // freno: más respuestas automáticas por hora en un chat = algo raro, te avisa
 
 header('Content-Type: application/json; charset=utf-8');
@@ -211,6 +212,8 @@ function webhookWhatsApp(array $d): array
 {
     $pdo = db();
     $nuevos = [];
+    $saludar = [];
+    $antes = $pdo->prepare('SELECT MAX(fecha) FROM mensajes WHERE wa = ?');
     foreach ($d['entry'] ?? [] as $entrada) {
         foreach ($entrada['changes'] ?? [] as $cambio) {
             $v = $cambio['value'] ?? [];
@@ -225,7 +228,15 @@ function webhookWhatsApp(array $d): array
                 $bsuid = claveChat($m['from_user_id'] ?? '');
                 $wa = chatDe($tel, $bsuid);
                 if ($wa === '') continue;
-                if (guardarMensaje($wa, 'cliente', textoWhatsApp($m), date('c', (int) ($m['timestamp'] ?? time())), (string) ($m['id'] ?? ''), $nombres[$tel] ?? $nombres[$bsuid] ?? null)) $nuevos[$wa] = true;
+                $antes->execute([$wa]);
+                $ultimo = (string) $antes->fetchColumn();
+                $antes->closeCursor();
+                // Conversación nueva (igual que el saludo de WhatsApp Business): primer mensaje o 14 días sin hablar.
+                $esNueva = $ultimo === '' || strtotime($ultimo) < time() - CONVERSACION_NUEVA;
+                if (guardarMensaje($wa, 'cliente', textoWhatsApp($m), date('c', (int) ($m['timestamp'] ?? time())), (string) ($m['id'] ?? ''), $nombres[$tel] ?? $nombres[$bsuid] ?? null)) {
+                    $nuevos[$wa] = true;
+                    if ($esNueva && empty($m['context'])) $saludar[$wa] = true;
+                }
                 if ($bsuid !== '' && $bsuid !== $wa) $pdo->prepare('UPDATE chats SET bsuid = ? WHERE wa = ? AND bsuid IS NULL')->execute([$bsuid, $wa]);
             }
             foreach ($v['message_echoes'] ?? [] as $m) {
@@ -240,7 +251,24 @@ function webhookWhatsApp(array $d): array
             }
         }
     }
-    return array_map('strval', array_keys($nuevos)); // PHP vuelve enteros los números usados como clave
+    // PHP vuelve enteros los números usados como clave
+    return ['nuevos' => array_map('strval', array_keys($nuevos)), 'saludar' => array_map('strval', array_keys($saludar))];
+}
+
+/** Envía el saludo de bienvenida (Mensajes → Saludo). Queda en la conversación como mensaje de la IA. */
+function saludar(string $wa): void
+{
+    $saludo = trim(ajuste('saludo'));
+    if ($saludo === '') return;
+    try { $wamid = enviarTexto($wa, $saludo); }
+    catch (RuntimeException $e) { error_log('recepcion saludo: ' . $e->getMessage()); return; }
+    guardarMensaje($wa, 'ia', $saludo, date('c'), $wamid, null, 'sent');
+}
+
+/** Solo saludó ("hola", "buenas tardes"…): con el saludo de bienvenida ya quedó respondido. */
+function soloSaludo(string $t): bool
+{
+    return (bool) preg_match('/^\W*(hola+|holi|buen[oa]s?( d[ií]as| tardes| noches)?|hi|hello|qu[eé] tal|saludos)\W*$/iu', trim($t));
 }
 
 /** Envía por la Cloud API (texto o plantilla) y devuelve el wamid. Lanza RuntimeException con un mensaje para mostrar. */
@@ -269,11 +297,26 @@ function enviarTexto(string $wa, string $texto): string
 function contextoChat(string $wa): string
 {
     if (strpos($wa, '.') !== false || strlen($wa) < 9) return '';
-    $c = db()->prepare("SELECT id, tipo, marca, modelo, estado, avance, avance_fecha FROM ordenes WHERE substr(replace(replace(replace(whatsapp, ' ', ''), '-', ''), '+', ''), -9) = ? ORDER BY id DESC LIMIT 5");
+    // Sin DNI, correo, celular ni clave del equipo: solo lo del caso.
+    $c = db()->prepare("SELECT o.id, o.creado, o.tipo, o.marca, o.modelo, o.servicio, o.falla, o.estado, o.recibido, o.llega, o.modo, o.presupuesto, o.entrega, o.seguir, o.avance, o.avance_fecha,
+        (SELECT SUM(monto) FROM pagos p WHERE p.orden_id = o.id) AS pagado
+        FROM ordenes o WHERE substr(replace(replace(replace(o.whatsapp, ' ', ''), '-', ''), '+', ''), -9) = ? ORDER BY o.id DESC LIMIT 5");
     $c->execute([substr($wa, -9)]);
     $lineas = array_map(function ($o) {
-        return '- ' . numero((int) $o['id']) . ": {$o['tipo']} {$o['marca']} {$o['modelo']}, estado: " . str_replace('_', ' ', $o['estado'])
-            . ($o['avance'] ? ' | Avance que anotó Gianluca el ' . date('d/m H:i', strtotime($o['avance_fecha'])) . ': ' . $o['avance'] : '');
+        $dia = fn($f) => $f ? date('d/m/Y', strtotime($f)) : '';
+        $d = ['estado: ' . str_replace('_', ' ', $o['estado']), 'registrado el ' . $dia($o['creado'])];
+        if ($o['recibido']) $d[] = 'recibido en el taller el ' . $dia($o['recibido']);
+        elseif ($o['llega']) $d[] = 'dijo que lo trae' . ($o['modo'] === 'recojo' ? ' (recojo a domicilio)' : '') . ': ' . $o['llega'];
+        if ($o['servicio']) $d[] = "servicio: {$o['servicio']}";
+        $d[] = 'lo que contó al registrarlo: ' . mb_substr(preg_replace('/s+/', ' ', (string) $o['falla']), 0, 300);
+        if ($o['presupuesto'] !== null) {
+            $saldo = (float) $o['presupuesto'] - (float) $o['pagado'];
+            $d[] = 'presupuesto S/ ' . round((float) $o['presupuesto'], 2) . ', pagado S/ ' . round((float) $o['pagado'], 2) . ', saldo S/ ' . round($saldo, 2);
+        }
+        if ($o['entrega']) $d[] = 'entrega: ' . $o['entrega'];
+        if ($o['avance']) $d[] = 'Avance que anotó Gianluca el ' . date('d/m H:i', strtotime($o['avance_fecha'])) . ': ' . $o['avance'];
+        if ($o['seguir']) $d[] = "seguimiento en línea: https://quickfix.pe/seguimiento/?t={$o['seguir']}";
+        return '- ' . numero((int) $o['id']) . ": {$o['tipo']} {$o['marca']} {$o['modelo']} | " . implode(' | ', $d);
     }, $c->fetchAll());
     return $lineas ? "EQUIPOS DE ESTE CLIENTE EN EL TALLER (más reciente primero):\n" . implode("\n", $lineas) : '';
 }
@@ -378,8 +421,19 @@ function responderConIA(string $wa, bool $forzar = false): array
     if (!$chat['ultimo_cliente'] || time() - strtotime($chat['ultimo_cliente']) > 86400) return $no('Pasaron más de 24 horas: solo se puede escribir con plantilla.');
     $hilo = ultimosMensajes($wa);
     $ultimo = end($hilo);
-    if (!$ultimo || $ultimo['de'] !== 'cliente') return $no('Ya está respondido.');
-    if (strpos($ultimo['texto'], '[reacción') === 0) return $no('Solo reaccionó a un mensaje.');
+    // Lo que escribió después de la última respuesta (el saludo de bienvenida no cuenta como respuesta).
+    $saludo = trim(ajuste('saludo'));
+    $pendientes = [];
+    $saludado = false;
+    for ($i = count($hilo) - 1; $i >= 0; $i--) {
+        $m = $hilo[$i];
+        if ($m['de'] === 'cliente') { $pendientes[] = $m['texto']; continue; }
+        if ($saludo !== '' && $m['texto'] === $saludo && !$saludado) { $saludado = true; continue; }
+        break;
+    }
+    if (!$pendientes) return $no('Ya está respondido.');
+    if ($saludado && !array_filter($pendientes, fn($t) => !soloSaludo($t))) return $no('Solo saludó: ya recibió el saludo de bienvenida.');
+    if (strpos($pendientes[0], '[reacción') === 0) return $no('Solo reaccionó a un mensaje.');
     $h = $pdo->prepare("SELECT COUNT(*) FROM mensajes WHERE wa = ? AND de = 'ia' AND fecha > ?");
     $h->execute([$wa, date('c', time() - 3600)]);
     if ((int) $h->fetchColumn() >= IA_POR_HORA) {
@@ -1079,13 +1133,17 @@ try {
             $secreto = (string) ($CFG['wa_app_secret'] ?? '');
             if ($secreto === '' || !hash_equals('sha256=' . hash_hmac('sha256', $raw, $secreto), (string) ($_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? ''))) fallo('Firma inválida.', 401);
             $d = json_decode($raw, true);
-            $nuevos = is_array($d) ? webhookWhatsApp($d) : [];
-            if (!$nuevos || ajuste('auto') !== '1') responder(['ok' => true]);
+            $r = is_array($d) ? webhookWhatsApp($d) : ['nuevos' => [], 'saludar' => []];
+            $nuevos = ajuste('auto') === '1' ? $r['nuevos'] : [];
+            $saludar = trim(ajuste('saludo')) !== '' ? $r['saludar'] : [];
+            if (!$nuevos && !$saludar) responder(['ok' => true]);
             // Meta quiere su "ok" enseguida: se le responde y la IA trabaja después. Espera unos segundos por si el
             // cliente manda varios mensajes seguidos, para contestarlos juntos.
             // shortcut: un proceso PHP por aviso mientras espera; con mucho volumen, pasar a una cola con cron.
             soltarRespuesta(['ok' => true], 200);
             set_time_limit(300);
+            foreach ($saludar as $wa) saludar($wa);
+            if (!$nuevos) exit;
             sleep((int) ($CFG['espera_ia'] ?? 20));
             foreach ($nuevos as $wa) {
                 try { responderConIA($wa); } catch (Throwable $e) { error_log('recepcion ia: ' . $e->getMessage()); }
@@ -1095,10 +1153,17 @@ try {
         case 'GET chats':
             exigir('admin');
             // shortcut: las 300 conversaciones más recientes; si no alcanza, paginar.
-            responder(['auto' => ajuste('auto') === '1', 'chats' => db()->query("SELECT c.wa, c.nombre, c.ultimo, c.ultimo_cliente, c.etapa, c.sin_leer, c.ia, c.pausa, c.atencion,
+            responder(['auto' => ajuste('auto') === '1', 'saludo' => ajuste('saludo'), 'chats' => db()->query("SELECT c.wa, c.nombre, c.ultimo, c.ultimo_cliente, c.etapa, c.sin_leer, c.ia, c.pausa, c.atencion,
                 (SELECT texto FROM mensajes m WHERE m.wa = c.wa ORDER BY m.id DESC LIMIT 1) AS texto,
                 (SELECT de FROM mensajes m WHERE m.wa = c.wa ORDER BY m.id DESC LIMIT 1) AS de
                 FROM chats c ORDER BY c.ultimo DESC LIMIT 300")->fetchAll()]);
+
+        case 'POST saludo':
+            exigir('admin');
+            $t = trim((string) (cuerpo()['saludo'] ?? ''));
+            if (mb_strlen($t) > 1000) fallo('El saludo es muy largo (máximo 1000 caracteres).');
+            db()->prepare("INSERT INTO ajustes (clave, valor) VALUES ('saludo', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor")->execute([$t]);
+            responder(['ok' => true]);
 
         case 'POST auto_chats':
             exigir('admin');
