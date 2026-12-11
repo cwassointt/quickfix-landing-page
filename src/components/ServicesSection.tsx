@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from "framer-motion";
 import OptimizedImage from "@/components/OptimizedImage";
-import { diagnosis, homeVisit, includes, maintenance, others, repairs, warranty } from "@/data/catalog";
+import { diagnosis, homeVisit, includes, maintenance, others, remoteApp, remoteInstalls, repairs, warranty } from "@/data/catalog";
 import { openQuote, waLink } from "@/lib/site";
 import { useAutoScroll } from "@/lib/useAutoScroll";
 import { rogSaving, rogSeparate, servicePages } from "@/data/pages";
@@ -201,6 +201,52 @@ const ServicesSection = () => {
               </motion.li>
             ))}
           </ul>
+        </div>
+
+        <div className="subsection">
+          <motion.h3 {...rise()} className="subsection-title">
+            Instalación remota de programas
+          </motion.h3>
+          <motion.p {...rise(1)} className="section-lead">
+            Me conecto a tu PC o Mac por internet y te dejo los programas instalados en su última versión, sin que salgas de casa. Si el programa empieza a dar errores o se desconfigura, lo corrijo sin costo: garantía de por vida.
+          </motion.p>
+          <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {remoteInstalls.map((p, i) => (
+              <motion.li key={p.id} {...rise(i % 3)}>
+                <a
+                  href={waLink(`Hola QuickFix, quiero la instalación remota de ${p.name} (${p.detail.split(" · ")[0]}).`)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${PRESS} flex h-full flex-col rounded-3xl bg-white/[0.04] p-6 hover:bg-white/[0.08] active:scale-[0.99]`}
+                >
+                  <span className="text-xl font-medium text-white">{p.name}</span>
+                  <span className="mt-1 text-white/60">{p.detail}</span>
+                  <span className="font-display mt-6 text-3xl font-bold text-white tabular-nums">S/ {p.price}</span>
+                </a>
+              </motion.li>
+            ))}
+          </ul>
+          <div className="mt-6 grid gap-3 md:grid-cols-2">
+            <div className="rounded-3xl bg-white/[0.04] p-6 md:p-8">
+              <p className="text-lg text-white">¿Necesitas otro programa?</p>
+              <p className="mt-1 text-white/60">Primero lo reviso y te cotizo según su tamaño. Y si formateas tu equipo conmigo, Office va incluido sin costo.</p>
+              <a href={waLink("Hola QuickFix, quiero cotizar la instalación de un programa.")} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block text-primary underline underline-offset-4">
+                Consultar por WhatsApp
+              </a>
+            </div>
+            <div className="rounded-3xl bg-white/[0.04] p-6 md:p-8">
+              <p className="text-lg text-white">Para conectarme, instala {remoteApp.name}</p>
+              <p className="mt-1 text-white/60">Es gratis y seguro. Cuando lo abras, me pasas el ID que te aparece.</p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <a href={remoteApp.windows} rel="noopener noreferrer" className={`${PRESS} rounded-full bg-primary px-5 py-2.5 font-medium text-black hover:bg-[#ff7a1f]`}>
+                  Descargar para Windows
+                </a>
+                <a href={remoteApp.mac} rel="noopener noreferrer" className={`${PRESS} rounded-full bg-white/[0.08] px-5 py-2.5 text-white hover:bg-white/[0.14]`}>
+                  Descargar para Mac
+                </a>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

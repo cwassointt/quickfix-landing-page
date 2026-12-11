@@ -43,4 +43,12 @@ describe("cotizador", () => {
     const vis: Item = { id: 3, concepto: "Visita a domicilio", tipo: "traslado", costo: 0, precio: 50 };
     expect(cotizar([mant, vis], 0.1)).toMatchObject({ subtotal: 190, rebaja: 14, total: 176 });
   });
+  it("cotiza instalación remota con garantía y enlaces de RustDesk", () => {
+    const office = CATALOGO.find((c) => c.categoria === "Instalación remota")!.servicios.find((s) => s.concepto === "Instalación remota: Microsoft Office (Windows)")!;
+    expect(office.precio).toBe(8);
+    const m = mensajeCotizacion({ equipo: "", items: [{ id: 9, concepto: office.concepto, tipo: "servicio", costo: 0, precio: 8 }], descuento: 0 });
+    expect(m).toContain("Garantía de por vida");
+    expect(m).toContain("rustdesk-1.5.5-x86_64.exe");
+    expect(mensajeCotizacion({ equipo: "", items: [mant], descuento: 0 })).not.toContain("rustdesk");
+  });
 });

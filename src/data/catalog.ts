@@ -23,7 +23,7 @@ export type Category = { id: string; name: string; services: Service[] };
 const pads = (price: number, name = "Pads térmicos"): Extra => ({ id: "pads", name, price });
 const putty = (price: number): Extra => ({ id: "pads", name: "Masilla térmica", price });
 const vram = (price: number): Extra => ({ id: "pads", name: "Masilla o pads térmicos en VRAM", price });
-const formateo: Extra = { id: "formateo", name: "Formateo e instalación de Windows", price: 50 };
+const formateo: Extra = { id: "formateo", name: "Formateo e instalación de Windows + Office", price: 50 };
 
 /** Descuento de la GPU cuando se hace junto con una PC gamer (en el mismo equipo o en el mismo ticket). */
 export const GPU_COMBO_DISCOUNT = 0.1;
@@ -158,6 +158,27 @@ export const others = [
   { name: "Instalación y software", detail: "Componentes, formateo y optimización", from: 30 },
 ];
 
+/** Instalación remota de programas (por RustDesk), últimas versiones. Otros programas se cotizan según su tamaño. */
+export const remoteInstalls: Service[] = [
+  { id: "office-win", name: "Microsoft Office", detail: "Windows", price: 8 },
+  { id: "office-mac", name: "Microsoft Office", detail: "Mac", price: 15 },
+  { id: "adobe-win", name: "Adobe: 5 programas + Acrobat Pro de regalo", detail: "Windows · Premiere, Photoshop, Lightroom, After Effects, Illustrator u otros", price: 20 },
+  { id: "adobe-mac", name: "Adobe: 5 programas + Acrobat Pro de regalo", detail: "Mac", price: 30 },
+  { id: "autodesk", name: "AutoCAD + Revit + Civil 3D", detail: "Los 3 juntos", price: 25 },
+  { id: "autodesk-uno", name: "AutoCAD, Revit o Civil 3D", detail: "Uno solo", price: 15 },
+  { id: "sketchup", name: "SketchUp + Enscape + V-Ray", detail: "Paquete", price: 15 },
+  { id: "ableton-win", name: "Ableton Live", detail: "Windows", price: 12 },
+  { id: "ableton-mac", name: "Ableton Live", detail: "Mac", price: 15 },
+];
+
+/** Programa para conectarme a la PC del cliente en la instalación remota. */
+export const remoteApp = {
+  name: "RustDesk",
+  site: "https://rustdesk.com/",
+  windows: "https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.exe",
+  mac: "https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.dmg",
+};
+
 /** Servicio a domicilio: visita fija + movilidad según el distrito. */
 export const homeVisit = {
   fee: 50,
@@ -168,4 +189,8 @@ export const homeVisit = {
   ],
 };
 
-export const warranty = { thermalMonths: 6, rogMaterialsYears: 2 };
+export const warranty = {
+  thermalMonths: 6,
+  rogMaterialsYears: 2,
+  remoteInstall: "Garantía de por vida: si el programa empieza a dar errores o se desconfigura, lo corrijo sin costo.",
+};

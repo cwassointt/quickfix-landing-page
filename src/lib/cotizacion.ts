@@ -1,6 +1,6 @@
 // Cotizador de la bandeja de WhatsApp: arma el mensaje para el cliente con precios, descuento y total.
 // El costo de los repuestos se queda en el navegador: no se guarda, no va al servidor ni a la IA ni al cliente.
-import { diagnosis, homeVisit, maintenance, warranty } from "@/data/catalog";
+import { diagnosis, homeVisit, maintenance, remoteApp, remoteInstalls, warranty } from "@/data/catalog";
 import { travelFor } from "@/lib/quote";
 
 export type Item = { id: number; concepto: string; tipo: "servicio" | "repuesto" | "traslado"; costo: number; precio: number };
@@ -33,7 +33,13 @@ export const CATALOGO: { categoria: string; servicios: ServicioCatalogo[] }[] = 
     })),
   })),
   { categoria: "Diagnóstico", servicios: diagnosis.map((d) => ({ concepto: d.name, nombre: d.name, detalle: d.detail, precio: d.price, extras: [] })) },
+  {
+    categoria: "Instalación remota",
+    servicios: remoteInstalls.map((p) => ({ concepto: `Instalación remota: ${p.name} (${p.detail.split(" · ")[0]})`, nombre: p.name, detalle: p.detail, precio: p.price, extras: [] })),
+  },
 ];
+
+const esRemota = (i: Item) => i.concepto.startsWith("Instalación remota");
 
 /** Distritos con tarifa de movilidad, de la zona más cercana a la más lejana. */
 export const DISTRITOS = homeVisit.zones.flatMap((z) => z.districts);
@@ -78,6 +84,7 @@ export function mensajeCotizacion(o: { equipo: string; items: Item[]; descuento:
     o.items.some((i) => i.tipo === "repuesto") && "repuesto instalado con garantía",
   ].filter(Boolean);
   if (garantias.length) l.push("", `Incluye ${garantias.join(" y ")}.`);
+  if (o.items.some(esRemota)) l.push("", warranty.remoteInstall, `Para conectarme, instala ${remoteApp.name}:`, `Windows: ${remoteApp.windows}`, `Mac: ${remoteApp.mac}`);
   if (o.nota?.trim()) l.push("", o.nota.trim());
   l.push("", "¿Te lo dejo listo? Apenas me confirmes, empiezo.");
   return l.join("\n");
