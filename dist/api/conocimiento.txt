@@ -6,14 +6,14 @@ Web y cotizador: https://quickfix.pe/#cotizar
 
 # Mantenimiento (precio por equipo)
 ## Laptops. Incluye: Desarmado completo, Lavado químico y descontaminado, Pasta Thermalright TF8 (13.8 W/mK), Bisagras calibradas y lubricadas, Limpieza de teclado y pantalla, Encerado mate.
-- ASUS ROG · Paquete completo (Limpieza profunda + masilla térmica + metal líquido): S/ 329 (precio regular S/ 420). Adicionales: Formateo e instalación de Windows S/ 50.
-- Laptop de oficina (Sin tarjeta gráfica): S/ 70. Adicionales: Formateo e instalación de Windows S/ 50.
-- Laptop gamer (Gama de entrada y media, u oficina con tarjeta gráfica): S/ 120. Adicionales: Masilla térmica S/ 79, Formateo e instalación de Windows S/ 50.
-- Laptop gamer avanzada (Gama alta y toda la línea ROG Strix): S/ 150. Adicionales: Masilla térmica S/ 99, Metal líquido S/ 80, Formateo e instalación de Windows S/ 50.
+- ASUS ROG · Paquete completo (Limpieza profunda + masilla térmica + metal líquido): S/ 329 (precio regular S/ 420). Adicionales: Formateo e instalación de Windows + Office S/ 50.
+- Laptop de oficina (Sin tarjeta gráfica): S/ 70. Adicionales: Formateo e instalación de Windows + Office S/ 50.
+- Laptop gamer (Gama de entrada y media, u oficina con tarjeta gráfica): S/ 120. Adicionales: Masilla térmica S/ 79, Formateo e instalación de Windows + Office S/ 50.
+- Laptop gamer avanzada (Gama alta y toda la línea ROG Strix): S/ 150. Adicionales: Masilla térmica S/ 99, Metal líquido S/ 80, Formateo e instalación de Windows + Office S/ 50.
 ## PC de escritorio. Incluye: Desarmado de todos los componentes, Lavado químico y descontaminado, Pasta Thermalright TF8 (13.8 W/mK), Gestión de cables, Ventiladores lubricados, Encerado mate.
-- PC de oficina (Sin tarjeta gráfica): S/ 70. Adicionales: Pads térmicos VRM S/ 35, Formateo e instalación de Windows S/ 50.
-- PC gamer (Torre compacta o mediana): S/ 120. Adicionales: Pads térmicos VRM S/ 65, Formateo e instalación de Windows S/ 50. Solo en el taller.
-- PC gamer grande (Full tower / alta gama): S/ 220. Adicionales: Pads térmicos VRM S/ 90, Formateo e instalación de Windows S/ 50. Solo en el taller.
+- PC de oficina (Sin tarjeta gráfica): S/ 70. Adicionales: Pads térmicos VRM S/ 35, Formateo e instalación de Windows + Office S/ 50.
+- PC gamer (Torre compacta o mediana): S/ 120. Adicionales: Pads térmicos VRM S/ 65, Formateo e instalación de Windows + Office S/ 50. Solo en el taller.
+- PC gamer grande (Full tower / alta gama): S/ 220. Adicionales: Pads térmicos VRM S/ 90, Formateo e instalación de Windows + Office S/ 50. Solo en el taller.
 ## Tarjetas gráficas. Incluye: Desarmado de la tarjeta, Lavado químico y descontaminado, Pasta Thermalright TF8 (13.8 W/mK), Ventiladores lubricados, Encerado mate.
 - Tarjeta gráfica (1 o 2 ventiladores · hasta RTX 3060 / 4060 / 5060): S/ 60. Adicionales: Masilla o pads térmicos en VRAM S/ 35.
 - Tarjeta gráfica (3 ventiladores · hasta RTX 3060 / 4060 / 5060): S/ 90. Adicionales: Masilla o pads térmicos en VRAM S/ 55.
@@ -40,6 +40,21 @@ Tarjeta gráfica junto con una PC gamer: 10% de descuento en la tarjeta.
 - Ensamble de PC (Con tus componentes y gestión de cables): desde S/ 70.
 - Ensamble a medida (Te asesoro en las piezas y lo armo): desde S/ 100.
 - Instalación y software (Componentes, formateo y optimización): desde S/ 30.
+
+# Instalación remota de programas (me conecto a su PC o Mac por internet, últimas versiones)
+- Microsoft Office (Windows): S/ 8.
+- Microsoft Office (Mac): S/ 15.
+- Adobe: 5 programas + Acrobat Pro de regalo (Windows · Premiere, Photoshop, Lightroom, After Effects, Illustrator u otros): S/ 20.
+- Adobe: 5 programas + Acrobat Pro de regalo (Mac): S/ 30.
+- AutoCAD + Revit + Civil 3D (Los 3 juntos): S/ 25.
+- AutoCAD, Revit o Civil 3D (Uno solo): S/ 15.
+- SketchUp + Enscape + V-Ray (Paquete): S/ 15.
+- Ableton Live (Windows): S/ 12.
+- Ableton Live (Mac): S/ 15.
+Otros programas: primero los reviso y los cotizo según su tamaño.
+Para conectarme, el cliente instala RustDesk (https://rustdesk.com/). Descarga directa Windows: https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.exe · Mac: https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.dmg
+Garantía de por vida: si el programa empieza a dar errores o se desconfigura, lo corrijo sin costo.
+El formateo de Windows incluye la instalación de Office sin costo.
 
 # Servicio a domicilio
 Visita S/ 50 más movilidad según el distrito:
